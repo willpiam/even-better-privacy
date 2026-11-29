@@ -83,6 +83,7 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
     });
   });
 
+  await page.addInitScript(() => localStorage.setItem("ebp.onboarding.dismissed", "1"));
   await page.goto("/");
   await setServer(page);
   await page.locator(".nav-item", { hasText: "Identities" }).click();
@@ -110,6 +111,10 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
   await page.fill("#onboarding-username", username);
   await expect(page.locator("#onboarding-username-hint")).toContainText("is available");
   await page.locator("#onboarding-address-next").click();
+  await expect(page.getByRole("heading", { name: "How should people find you?" })).toBeVisible();
+  await expect(page.locator("#onboarding-publication-next")).toBeDisabled();
+  await page.locator('[name="onboarding-email-publication"][value="opaque"]').check();
+  await page.locator("#onboarding-publication-next").click();
 
   await page.fill("#onboarding-password", testPassword);
   await page.fill("#onboarding-password-confirm", "mismatch");
@@ -142,6 +147,7 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
   await expect(page.locator("#onboarding-result-email")).toHaveText(`${username}@${DOMAIN}`);
   expect(signupBody).not.toBeNull();
   expect(signupBody!.username).toBe(username);
+  expect(signupBody!.emailPublication).toBe("opaque");
   expect(signupBody!.server).toBe(testServerUrl);
   expect(signupBody!.identity).toBeTruthy();
 
@@ -226,6 +232,8 @@ test("onboarding provisions a mailbox for the selected identity", async ({ page 
   await page.fill("#onboarding-username", username);
   await expect(page.locator("#onboarding-username-hint")).toContainText("is available");
   await page.locator("#onboarding-address-next").click();
+  await page.locator('[name="onboarding-email-publication"][value="plaintext"]').check();
+  await page.locator("#onboarding-publication-next").click();
 
   await expect(page.locator("#password-modal")).toBeVisible();
   await expect(page.locator("#password-modal-title")).toContainText(identityName);
@@ -238,4 +246,5 @@ test("onboarding provisions a mailbox for the selected identity", async ({ page 
   expect(signupBody).not.toBeNull();
   expect(signupBody!.identity).toBe(identityName);
   expect(signupBody!.username).toBe(username);
+  expect(signupBody!.emailPublication).toBe("plaintext");
 });

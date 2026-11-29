@@ -1,6 +1,7 @@
 import { LIMITS } from "../body.ts";
 import { json } from "../response.ts";
-import { escapeLikePattern } from "../db/index.ts";
+import { opaqueEmailSearchHash } from "../../common/EmailDetails.ts";
+import { identitySearchMatch } from "../db/index.ts";
 import type { DatabaseAdapter } from "../db/index.ts";
 
 export const DEFAULT_PAGE_SIZE = 5;
@@ -163,8 +164,7 @@ export async function handleSearchIdentities(
   db: DatabaseAdapter,
 ): Promise<Response> {
   const rawQuery =
-    (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim()
-      .toLowerCase();
+    (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
   const page = Math.max(
     1,
     parseInt(url.searchParams.get("page") ?? "1", 10) || 1,
@@ -188,7 +188,12 @@ export async function handleSearchIdentities(
     }, 400);
   }
 
-  if (!rawQuery) {
+  const suppliedHash = url.searchParams.get("opaqueEmailHash");
+  if (suppliedHash !== null && !/^[a-f0-9]{64}$/.test(suppliedHash)) {
+    return json({ error: "invalid opaque email hash" }, 400);
+  }
+  const opaqueHash = suppliedHash ?? opaqueEmailSearchHash(rawQuery);
+  if (!rawQuery && !opaqueHash) {
     return json({
       identities: [],
       pagination: {
@@ -201,30 +206,23 @@ export async function handleSearchIdentities(
     });
   }
 
-  const like = `%${escapeLikePattern(rawQuery)}%`;
-
-  const baseJoin =
-    "FROM identities i LEFT JOIN details d ON d.identity_fingerprint = i.fingerprint AND d.path IN ('name', 'email') AND d.revoked_at IS NULL";
-  const matchClause =
-    "(LOWER(i.fingerprint) LIKE ? ESCAPE '\\' OR LOWER(d.detail) LIKE ? ESCAPE '\\')";
+  const { clause, parameters } = identitySearchMatch(rawQuery || null, opaqueHash);
   const revokedFilter = includeRevoked
     ? ""
-    : "AND NOT EXISTS (SELECT 1 FROM revocations r WHERE r.identity_fingerprint = i.fingerprint AND r.type = 'identity')";
+    : "AND i.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM revocations r WHERE r.identity_fingerprint = i.fingerprint AND r.type = 'identity')";
+  const filter = `FROM identities i WHERE ${clause} ${revokedFilter}`;
 
-  const countQuery =
-    `SELECT COUNT(DISTINCT i.fingerprint) ${baseJoin} WHERE ${matchClause} ${revokedFilter}`;
   const totalCountRows = await db.query<[number | string | bigint]>(
-    countQuery,
-    [like, like],
+    `SELECT COUNT(*) ${filter}`,
+    parameters,
   );
   const totalCount = coerceNumber(totalCountRows[0]?.[0] ?? null) ?? 0;
 
   const listQuery =
-    `SELECT DISTINCT i.fingerprint, i.signing_key_type, i.encryption_key_type, i.created_at, CAST(i.revoked_at AS TEXT), i.revocation_certificate ` +
-    `${baseJoin} WHERE ${matchClause} ${revokedFilter} ORDER BY i.created_at ASC LIMIT ? OFFSET ?`;
+    `SELECT i.fingerprint, i.signing_key_type, i.encryption_key_type, i.created_at, CAST(i.revoked_at AS TEXT), i.revocation_certificate ` +
+    `${filter} ORDER BY i.created_at ASC, i.fingerprint ASC LIMIT ? OFFSET ?`;
   const identityRows = await db.query<IdentitySummaryRow>(listQuery, [
-    like,
-    like,
+    ...parameters,
     limit,
     offset,
   ]);
@@ -247,12 +245,14 @@ export async function handleSearchIdentities(
 
 /** Return at most two active exact matches: enough to distinguish unique/ambiguous. */
 export async function handleVerifiedEmailLookup(url: URL, db: DatabaseAdapter): Promise<Response> {
-  const email = (url.searchParams.get("email") ?? "").trim().toLowerCase();
+  const email = (url.searchParams.get("email") ?? "").trim();
   if (!email.includes("@") || email.length > LIMITS.searchQuery) return json({error: "invalid email"}, 400);
   const rows = await db.query<IdentitySummaryRow>(`SELECT i.fingerprint, i.signing_key_type, i.encryption_key_type,
-    i.created_at, CAST(i.revoked_at AS TEXT), NULL FROM identities i JOIN details d ON d.identity_fingerprint = i.fingerprint
-    WHERE d.path = 'email' AND LOWER(TRIM(d.detail)) = ? AND d.verified_at IS NOT NULL AND d.revoked_at IS NULL
+    i.created_at, CAST(i.revoked_at AS TEXT), NULL FROM identities i
+    WHERE i.fingerprint IN (SELECT identity_fingerprint FROM details
+      WHERE verified_at IS NOT NULL AND revoked_at IS NULL
+        AND ((path = 'email' AND LOWER(TRIM(detail)) = ?) OR (path = 'opaque::email' AND detail = ?)))
       AND i.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM revocations r WHERE r.identity_fingerprint = i.fingerprint AND r.type = 'identity')
-    ORDER BY i.fingerprint LIMIT 2`, [email]);
+    ORDER BY i.fingerprint LIMIT 2`, [email.toLowerCase(), opaqueEmailSearchHash(email)]);
   return json({identities: await hydrateIdentitySummaries(db, rows, true)});
 }

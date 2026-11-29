@@ -27,8 +27,11 @@ import {
   getMailSecretsInMemory,
   resolveSelectedAccountId,
 } from '../../services/mail/accountStore';
-import {getServerUrl} from '../../services/settings';
+import {getMailTestMode, getServerUrl} from '../../services/settings';
+import {emailDetailMatches} from '../../../../common/EmailDetails';
+import {isManagedMailAddress, TEST_MAIL_DOMAIN} from '../../services/mail/ebpSignupLogic';
 import {
+  EbpMailApiError,
   fetchEbpSignupConfig,
   lookupVerifiedManagedEmail,
   resetEbpMailbox,
@@ -59,6 +62,7 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
   const [unlocking, setUnlocking] = useState(false);
   const [status, setStatus] = useState('');
   const [needsRestore, setNeedsRestore] = useState(false);
+  const [restoreEmail, setRestoreEmail] = useState<string>();
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const hasMailbox = mailbox?.email != null;
@@ -118,27 +122,30 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
     // Unlock is a local decision; server discovery must not delay the prompt.
     if (locked) onLocked?.();
     setNeedsRestore(false);
+    setRestoreEmail(undefined);
     try {
       const server = await getServerUrl();
       const cfg = await fetchEbpSignupConfig(server);
       const identity = await readCurrentIdentityPublic();
       if (cfg.enabled && identity?.name === name) {
-        const email = await lookupVerifiedManagedEmail(
+        const publication = await lookupVerifiedManagedEmail(
           server,
           identity.publicData.fingerprint,
           cfg.domain,
         );
         if (version !== refreshVersion.current) return;
-        const local = store.accounts.find(
-          a =>
-            (a.config.fromEmail || a.config.username).toLowerCase() ===
-            email?.toLowerCase(),
-        );
+        const local = store.accounts.find(({config}) => {
+          const address = config.fromEmail || config.username;
+          return typeof publication === 'string'
+            ? emailDetailMatches('email', publication, address)
+            : !!publication && emailDetailMatches('opaque::email', publication.opaqueHash, address);
+        });
+        setRestoreEmail(typeof publication === 'string' ? publication : local?.config.fromEmail || local?.config.username);
         // Locked credentials need unlocking, not a mailbox password reset.
         const secrets = local ? getMailSecretsInMemory(name, local.id) : null;
         setNeedsRestore(
           Boolean(
-            email &&
+            publication &&
               (!local || (!secretStatus.locked && !secrets?.imapPassword)),
           ),
         );
@@ -218,13 +225,18 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
     try {
       setStatus('');
       const server = await getServerUrl();
-      const config = await fetchEbpSignupConfig(server);
+      const config = await fetchEbpSignupConfig(server, !!restoreEmail && isManagedMailAddress(restoreEmail, TEST_MAIL_DOMAIN));
       const name = await getCurrentIdentityRequired();
+      const inputs = {identityName: name, password, server, expectedEmail: restoreEmail};
       const res = await resetEbpMailbox({
-        identityName: name,
-        password,
-        server,
+        ...inputs,
         config,
+      }).catch(async error => {
+        if (restoreEmail || !(error instanceof EbpMailApiError) || error.status !== 404 ||
+          !config.enabled || config.domain === TEST_MAIL_DOMAIN || !await getMailTestMode()) throw error;
+        const testConfig = await fetchEbpSignupConfig(server, true);
+        if (!testConfig.enabled) throw error;
+        return resetEbpMailbox({...inputs, config: testConfig});
       });
       setStatus(`Mailbox access restored for ${res.email}`);
       await refresh();

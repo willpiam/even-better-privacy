@@ -1,5 +1,6 @@
 import type {StoredIdentityMeta} from '../../types';
-import {fetchIdentityPublication, isEmailVerified} from '../identityPublication';
+import {hasVerifiedEmail} from '../../../../common/EmailDetails';
+import {fetchIdentityPublication} from '../identityPublication';
 import {listIdentities} from '../storage';
 import {readMailStore} from './accountStore';
 import {fetchPaymentOrderSnapshot} from './ebpSignup';
@@ -50,9 +51,7 @@ export async function reconcilePendingSignups(
       if (publication?.state === 'revoked' || (order?.fingerprint && order.fingerprint !== identity.fingerprint)) {
         return {...signup, action: 'unavailable', reason: publication?.state === 'revoked' ? 'Identity revoked' : 'Original identity is missing'};
       }
-      const detail = publication?.state === 'published' ? publication.identity.details.email : undefined;
-      const verified = detail?.[0]?.trim().toLowerCase() === email && publication &&
-        isEmailVerified({path: 'email', detail: detail[0], proof: detail[1]}, publication);
+      const verified = publication?.state === 'published' && hasVerifiedEmail(publication.identity, email);
       const fulfilled = order?.status === 'fulfilled' && order.email?.toLowerCase() === email &&
         order.fingerprint === identity.fingerprint;
       if (verified || fulfilled) {

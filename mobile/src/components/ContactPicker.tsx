@@ -9,8 +9,10 @@ import {
   View,
 } from 'react-native';
 import {listContacts, type StoredContact} from '../services/contacts';
+import {opaqueEmailSearchHash} from '../../../common/EmailDetails';
+import EmailVerificationBadge from './EmailVerificationBadge';
 import {
-  contactSearchHaystack,
+  contactMatchesSearch,
   resolveContactLabels,
   storedContactToLike,
 } from '../services/contactDisplay';
@@ -31,13 +33,14 @@ type Props = {
 };
 
 function ContactPickerLabels({item}: {item: StoredContact}): JSX.Element {
-  const {primary, secondary} = resolveContactLabels(storedContactToLike(item));
+  const {primary, secondary, unverifiedEmail} = resolveContactLabels(storedContactToLike(item));
   return (
     <>
       <Text style={styles.name}>{primary}</Text>
       <Text style={styles.fp} numberOfLines={1}>
         {secondary}
       </Text>
+      {unverifiedEmail ? <EmailVerificationBadge verified={false} /> : null}
     </>
   );
 }
@@ -146,9 +149,8 @@ export default function ContactPicker({
     if (!q) {
       return contacts;
     }
-    return contacts.filter(item =>
-      contactSearchHaystack(storedContactToLike(item)).includes(q),
-    );
+    const opaqueHash = opaqueEmailSearchHash(value);
+    return contacts.filter(item => contactMatchesSearch(storedContactToLike(item), q, opaqueHash));
   }, [contacts, value]);
 
   if (variant === 'dropdown') {
@@ -177,6 +179,7 @@ export default function ContactPicker({
                 {selectedLabels.secondary}
               </Text>
             ) : null}
+            {selectedLabels?.unverifiedEmail ? <EmailVerificationBadge verified={false} /> : null}
           </View>
           <Text style={styles.chevron}>{open ? '▲' : '▼'}</Text>
         </TouchableOpacity>

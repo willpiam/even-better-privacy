@@ -1,5 +1,6 @@
 import React from 'react';
 import ListRow from './ListRow';
+import {UNVERIFIED_EMAIL_LABEL} from './EmailVerificationBadge';
 import {
   resolveContactLabels,
   type ContactLike,
@@ -29,7 +30,7 @@ export default function ContactListRow({
   subtitleExtra?: string;
   testID?: string;
 }): JSX.Element {
-  const {primary, secondary} = resolveContactLabels(contact);
+  const {primary, secondary, unverifiedEmail} = resolveContactLabels(contact);
   const subtitle = subtitleExtra
     ? [secondary, subtitleExtra].filter(Boolean).join(' · ')
     : secondary;
@@ -44,6 +45,7 @@ export default function ContactListRow({
       showChevron={showChevron}
       showDivider={showDivider}
       badge={badge}
+      warning={unverifiedEmail ? UNVERIFIED_EMAIL_LABEL : undefined}
       badgeVariant={badgeVariant}
       right={right}
     />

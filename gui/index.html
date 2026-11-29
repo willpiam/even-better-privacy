@@ -2262,6 +2262,7 @@
                 placeholder="Email address for this contact"
                 maxlength="200"
               />
+              <span id="contact-local-email-warning" hidden><span class="email-verification-warning">⚠ Unverified email</span></span>
             </div>
             <div class="local-note-field">
               <label for="contact-local-description">Description</label>
@@ -2405,7 +2406,7 @@
     <div class="modal-overlay" id="onboarding-modal">
       <div class="modal onboarding-modal" role="dialog" aria-labelledby="onboarding-title">
         <div class="onboarding-progress" id="onboarding-progress">
-          <span></span><span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
         </div>
 
         <div class="onboarding-step active" data-step="welcome">
@@ -2452,6 +2453,24 @@
           <div class="modal-actions">
             <button class="secondary" type="button" data-onboarding-back>Back</button>
             <button type="button" id="onboarding-address-next" disabled>Next</button>
+          </div>
+        </div>
+
+        <div class="onboarding-step" data-step="publication">
+          <h3 id="onboarding-publication-title" tabindex="-1">How should people find you?</h3>
+          <fieldset class="onboarding-publication" aria-labelledby="onboarding-publication-title">
+            <label>
+              <input type="radio" name="onboarding-email-publication" value="plaintext" />
+              <span><strong>Plaintext</strong><span>Publish your email address. People can find you by searching for your username or full address.</span></span>
+            </label>
+            <label>
+              <input type="radio" name="onboarding-email-publication" value="opaque" />
+              <span><strong>Opaque</strong><span>Publish a hash of your address. To find you by email, people need to enter or guess your exact full address.</span></span>
+            </label>
+          </fieldset>
+          <div class="modal-actions">
+            <button class="secondary" type="button" data-onboarding-back>Back</button>
+            <button type="button" id="onboarding-publication-next" disabled>Next</button>
           </div>
         </div>
 

@@ -17,6 +17,10 @@ import {
 } from '../services/contactQr';
 import {contactNfc, useContactNfcCapability} from '../services/contactNfc';
 import {readIdentityRaw} from '../services/storage';
+import {getServerUrl} from '../services/settings';
+import {fetchIdentityPublication} from '../services/identityPublication';
+import {hasVerifiedEmail} from '../../../common/EmailDetails';
+import EmailVerificationBadge from '../components/EmailVerificationBadge';
 import AppButton from '../components/AppButton';
 import Card from '../components/Card';
 import QrCode, {qrImage} from '../components/QrCode';
@@ -34,6 +38,7 @@ export default function IdentityQrScreen({route}: Props) {
   const [share, setShare] = useState<{
     fingerprint: string;
     email?: string;
+    emailVerified?: boolean;
     frames: string[];
     images: ReturnType<typeof qrImage>[];
   }>();
@@ -67,6 +72,13 @@ export default function IdentityQrScreen({route}: Props) {
           frames,
           images: frames.map(qrImage),
         });
+        if (email) {
+          const server = await getServerUrl();
+          const publication = await fetchIdentityPublication(pub.fingerprint, server).catch(() => null);
+          if (active && publication?.state === 'published' && hasVerifiedEmail(publication.identity, email)) {
+            setShare(current => current ? {...current, emailVerified: true} : current);
+          }
+        }
       } catch (e) {
         if (active)
           setError(
@@ -167,9 +179,10 @@ export default function IdentityQrScreen({route}: Props) {
           {identityName.slice(0, contactQrNameLimit)}
         </Text>
         {share.email ? (
-          <Text selectable style={styles.text}>
-            {share.email}
-          </Text>
+          <>
+            <Text selectable style={styles.text}>{share.email}</Text>
+            <EmailVerificationBadge verified={share.emailVerified === true} />
+          </>
         ) : null}
         <Text selectable style={styles.fingerprint}>
           {share.fingerprint}

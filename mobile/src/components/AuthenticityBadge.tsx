@@ -34,7 +34,7 @@ export default function AuthenticityBadge({
         ? 'Invalid signature'
         : summary.signerMatchesSenderEmail === false
           ? 'Signature valid · From mismatch'
-          : summary.signerEmailVerified === false
+          : kind === 'caution'
             ? 'Signature valid · Email unverified'
             : summary.verifyStatus === 'valid_unknown_signer'
               ? 'Valid · Unknown contact'

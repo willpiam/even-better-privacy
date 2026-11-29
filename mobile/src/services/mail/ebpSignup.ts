@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {EMAIL_DETAIL_PATHS, emailDetailMatches, isEmailClaimVerified, publishedMailboxDetail, type EmailPublication} from '../../../../common/EmailDetails';
 import {completeMailboxSignup} from './pendingSignup';
 import {
   Identity,
@@ -35,7 +36,6 @@ import {
   MAIL_TEST_MODE_HEADER,
   isManagedMailAddress,
   mailboxDeleteConfirmed,
-  managedEmailLookupError,
   parseSignupConfig,
   parseSignupResponse,
   parseTestPaymentAssets,
@@ -177,6 +177,7 @@ export async function createTestPaymentOrder(params: {
   username: string;
   domain: string;
   server: string;
+  emailPublication?: EmailPublication;
 }): Promise<{orderId: string; checkoutUrl: string}> {
   const check = validateMailUsername(params.username);
   if (!check.ok) throw new Error(check.reason);
@@ -197,6 +198,7 @@ export async function createTestPaymentOrder(params: {
         username: check.username,
         network: "",
         asset: "",
+        emailPublication: params.emailPublication,
         proof: signed.proof,
       }),
     }),
@@ -309,7 +311,7 @@ export async function cancelPaymentOrder(params: {
 }
 
 /**
- * Sign an `email` detail for `username@domain`, ask the key server to create
+ * Sign the chosen email detail for `username@domain`, ask the key server to create
  * the mailbox, then persist the detail and a ready-to-use mail account.
  * The identity is only saved after the server accepts, so a rejected signup
  * leaves local state untouched.
@@ -321,6 +323,7 @@ export async function signupEbpMailbox(params: {
   server: string;
   config: EbpSignupConfig;
   testMode?: boolean;
+  emailPublication?: EmailPublication;
 }): Promise<EbpSignupResult & {accountId: string; mailPassword: string}> {
   if (!params.config.enabled) {
     throw new Error('This key server does not offer EBP email sign-up');
@@ -336,13 +339,17 @@ export async function signupEbpMailbox(params: {
     );
   }
   const email = buildMailAddress(check.username, params.config.domain);
+  const {path, detail} = publishedMailboxDetail(email, params.emailPublication ?? 'plaintext');
   const mailPassword = randomHex(16);
   const {result} = await mutateIdentityForUse(
     params.identityName,
     undefined,
     async identity => {
-      identity.attachDetail('email', email);
-      const entry = identity.details.get('email');
+      if (params.emailPublication === 'opaque' && emailDetailMatches('email', identity.getDetail('email'), email)) {
+        identity.details.delete('email');
+      }
+      identity.attachDetail(path, detail);
+      const entry = identity.details.get(path);
       if (!entry) {
         throw new Error('Failed to sign email detail');
       }
@@ -356,6 +363,7 @@ export async function signupEbpMailbox(params: {
           username: check.username,
           mailPassword,
           detailProof: entry[1],
+          emailPublication: params.emailPublication,
         }),
       }));
       if (!res.ok) {
@@ -408,39 +416,22 @@ function signThrowawayDetail(
   return proof;
 }
 
-function missingMailboxError(domain: string): Error {
-  return new Error(
-    `this identity has no verified @${domain.toLowerCase()} mailbox on the key server`,
-  );
-}
-
-/** Verified managed address from `GET /api/v1/identity/:fp`, or throws. */
-export async function fetchVerifiedManagedEmail(
-  server: string,
-  fingerprint: string,
-  domain: string,
-): Promise<string> {
-  const res = await fetch(
-    apiUrl(server, `/api/v1/identity/${encodeURIComponent(fingerprint)}`),
-  );
-  if (!res.ok) {
-    throw new Error(managedEmailLookupError(res.status, domain));
-  }
-  const email = parseVerifiedManagedEmail(await res.json(), domain);
-  if (!email) {
-    throw missingMailboxError(domain);
-  }
-  return email;
-}
-
-/** Same lookup as {@link fetchVerifiedManagedEmail}, but missing or unreachable is null. */
+/** A verified published address, or the hash when the address is opaque. */
 export async function lookupVerifiedManagedEmail(
   server: string,
   fingerprint: string,
   domain: string,
-): Promise<string | null> {
+): Promise<string | {opaqueHash: string} | null> {
   try {
-    return await fetchVerifiedManagedEmail(server, fingerprint, domain);
+    const res = await fetch(apiUrl(server, `/api/v1/identity/${encodeURIComponent(fingerprint)}`));
+    if (!res.ok) return null;
+    const body = await res.json();
+    if (body?.fingerprint !== fingerprint || body.revoked) return null;
+    const email = parseVerifiedManagedEmail(body, domain);
+    if (email) return email;
+    const opaqueHash = body.details?.['opaque::email']?.[0];
+    return typeof opaqueHash === 'string' && /^[a-f0-9]{64}$/.test(opaqueHash) &&
+      isEmailClaimVerified(body, 'opaque::email') ? {opaqueHash} : null;
   } catch {
     return null;
   }
@@ -502,18 +493,18 @@ export async function resetEbpMailbox(params: {
   if (expectedEmail && !isManagedMailAddress(expectedEmail, params.config.domain)) {
     throw new Error('The mailbox does not match this setup domain.');
   }
-  // The reset proof binds this exact address to the identity. The server
-  // compares the proof to its provisioned mailbox before changing credentials.
-  const email = expectedEmail ?? await fetchVerifiedManagedEmail(
+  const published = expectedEmail ? null : await lookupVerifiedManagedEmail(
     params.server,
     identity.toFingerprint(),
     params.config.domain,
   );
+  const knownEmail = expectedEmail || (typeof published === 'string' ? published : '');
+  const mailboxDomain = knownEmail ? undefined : params.config.domain;
   const mailPassword = randomHex(16);
   const proof = signThrowawayDetail(
     identity,
     MAIL_PASSWORD_RESET_PATH,
-    buildMailPasswordResetDetail(email, sha256Hex(mailPassword)),
+    buildMailPasswordResetDetail(knownEmail || `@${mailboxDomain}`, sha256Hex(mailPassword)),
   );
   const res = await fetch(
     apiUrl(params.server, '/api/v1/mail/reset-password'),
@@ -524,6 +515,7 @@ export async function resetEbpMailbox(params: {
         fingerprint: identity.toFingerprint(),
         mailPassword,
         proof,
+        mailboxDomain,
       }),
     },
   );
@@ -531,10 +523,13 @@ export async function resetEbpMailbox(params: {
     throw new EbpMailApiError(res.status, await readError(res));
   }
   const result = parseSignupResponse(await res.json(), {
-    email,
+    email: knownEmail,
     fingerprint: identity.toFingerprint(),
     config: params.config,
   });
+  if (!isManagedMailAddress(result.email, params.config.domain) || (knownEmail && result.email !== knownEmail)) {
+    throw new Error('Mail server returned an unexpected mailbox address');
+  }
   const accountId = await saveManagedMailboxAccount({
     identityName: params.identityName,
     result,
@@ -596,8 +591,8 @@ export async function deleteEbpMailbox(params: {
     throw new EbpMailApiError(res.status, await readError(res));
   }
   await mutateIdentityForUse(params.identityName, undefined, current => {
-    if (current.getDetail('email')?.toLowerCase() === email) {
-      current.details.delete('email');
+    for (const path of EMAIL_DETAIL_PATHS) {
+      if (emailDetailMatches(path, current.getDetail(path), email)) current.details.delete(path);
     }
   });
   await deleteLocalMailboxAccounts(params.identityName, email);

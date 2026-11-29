@@ -174,6 +174,7 @@ export class SqliteDatabaseAdapter extends DatabaseAdapter {
     }
 
     this.db.exec("CREATE INDEX IF NOT EXISTS verified_email_lookup ON details(LOWER(TRIM(detail))) WHERE path = 'email' AND verified_at IS NOT NULL AND revoked_at IS NULL");
+    this.db.exec("CREATE INDEX IF NOT EXISTS opaque_email_lookup ON details(detail) WHERE path = 'opaque::email' AND revoked_at IS NULL");
 
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS revocations (

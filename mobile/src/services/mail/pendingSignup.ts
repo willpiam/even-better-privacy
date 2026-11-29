@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type {EmailPublication} from '../../../../common/EmailDetails';
 
 const PREFIX = 'ebp.mail.signup:';
 const COMPLETED_PREFIX = 'ebp.mail.signup.completed:';
@@ -9,6 +10,7 @@ export type PendingSignup = {
   username: string;
   orderId: string;
   testMode: boolean;
+  emailPublication?: EmailPublication;
 };
 
 function storageKey(signup: PendingSignup): string {
@@ -21,9 +23,9 @@ function completedKey(signup: PendingSignup): string {
 
 export async function savePendingSignup(signup: PendingSignup): Promise<void> {
   // Explicitly whitelist public metadata: never persist passwords or mnemonics.
-  const {server, domain, identityName, username, orderId, testMode} = signup;
+  const {server, domain, identityName, username, orderId, testMode, emailPublication} = signup;
   await AsyncStorage.setItem(storageKey(signup), JSON.stringify({
-    server, domain, identityName, username, orderId, testMode,
+    server, domain, identityName, username, orderId, testMode, emailPublication,
   }));
   await AsyncStorage.removeItem(completedKey(signup));
 }
@@ -39,6 +41,7 @@ export async function pendingSignups(server: string, domain: string | undefined,
     if (!key.startsWith(PREFIX) || !raw) continue;
     try {
       const value = JSON.parse(raw) as PendingSignup;
+      if (value.emailPublication !== 'plaintext' && value.emailPublication !== 'opaque') delete value.emailPublication;
       if (value.server === server && typeof value.domain === 'string' && value.domain &&
           (domain === undefined || value.domain === domain) && value.testMode === testMode &&
           typeof value.identityName === 'string' && value.identityName &&

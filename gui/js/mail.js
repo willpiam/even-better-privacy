@@ -7,6 +7,7 @@ import { ensureIdentityUnlocked, isIdentityUnlocked, isUnlockCancelled, withIden
 import { updateMailComposeSendState, setMailTab, initMailTabs, syncMailFolderCustomUi, getSelectedMailFolder } from "./contact-search.js";
 import { updateVerifyResult, applyVerifyResultBadge, autoFillSenderContact, extractEbpPayloadFromText, extractEmailAddress, renderMailVerifyMeta, loadAll } from "./render.js";
 import { renderMailAuthenticityBadge, openMailAuthenticityModal, initMailAuthenticityModal } from "./mail-authenticity.js";
+import { emailVerificationBadge } from "./email-details.js";
 import { icon, initials } from "./icons.js";
 import {
   deriveComposeIntent,
@@ -156,6 +157,7 @@ async function restoreEbpMailboxAccess() {
     identity: state.currentIdentity || undefined,
     server: state.server || undefined,
     accountId: state.selectedMailAccountId || undefined,
+    expectedEmail: state.mailAccount?.fromEmail || undefined,
   };
   const result = await withIdentity(async () => api("/mail/ebp-reset-password", {
     method: "POST",
@@ -527,6 +529,10 @@ function renderMailReaderHeader() {
   const dateValue = detail.date ? new Date(detail.date).toLocaleString() : "-";
   subjectEl.textContent = detail.subject || "(no subject)";
   fromEl.textContent = detail.from || "(unknown sender)";
+  const sender = state.selectedMailDecryptResult;
+  if (detail.from && !(sender?.verified === true && sender.signerMatchesSenderEmail === true && sender.signerEmailVerified === true)) {
+    fromEl.insertAdjacentHTML("beforeend", ` ${emailVerificationBadge(false)}`);
+  }
   toEl.textContent = detail.to || "(unknown recipient)";
   dateEl.textContent = dateValue;
 }

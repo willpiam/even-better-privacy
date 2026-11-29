@@ -5,6 +5,7 @@ import {
   type ContactLike,
 } from '../src/services/contactDisplay';
 import {shortFingerprint} from '../../core/Fingerprint';
+import {sha256Hex} from '../../core/MessageHash';
 
 const LONG_FP =
   'ebpdk1qqqqqqqqqqabcdefghijklmnopqr0123456789xyzabcdefghij';
@@ -78,12 +79,13 @@ describe('contactDisplay', () => {
   test('resolved opaque email counts as email', () => {
     const labels = resolveContactLabels(
       like({
-        details: {name: ['Named', 'proof']},
+        details: {name: ['Named', 'proof'], 'opaque::email': [sha256Hex('opaque@example.com'), 'proof']},
         resolvedOpaqueEmail: 'opaque@example.com',
       }),
     );
     expect(labels.primary).toBe('Named');
     expect(labels.secondary).toBe('opaque@example.com');
+    expect(labels.unverifiedEmail).toBe(true);
   });
 
   test('haystack includes alias and email', () => {
@@ -98,5 +100,17 @@ describe('contactDisplay', () => {
     expect(hay).toContain('findme@example.com');
     expect(hay).toContain('stubfile');
     expect(hay).toContain(LONG_FP.toLowerCase());
+  });
+
+  test('verification belongs to the displayed claim and fails closed on revocation', () => {
+    const email = 'opaque@example.com';
+    const identity = like({
+      details: {'opaque::email': [sha256Hex(email), 'proof']},
+      resolvedOpaqueEmail: email,
+      detailsMeta: {'opaque::email': {verified: true}},
+    });
+    expect(resolveContactLabels(identity).unverifiedEmail).toBe(false);
+    expect(resolveContactLabels({...identity, revoked: true}).unverifiedEmail).toBe(true);
+    expect(resolveContactLabels({...identity, details: {...identity.details, email: ['other@example.com', 'proof']}}).unverifiedEmail).toBe(true);
   });
 });

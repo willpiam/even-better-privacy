@@ -1,4 +1,5 @@
 import {sha256Hex} from "../../core/MessageHash.ts";
+import { opaqueEmailSearchHash } from "../../common/EmailDetails.ts";
 import { detailProofNonce } from "./detail-nonces.ts";
 export {
   coerceNumber,
@@ -1004,6 +1005,26 @@ export type SearchResult = {
   created_at: number;
 };
 
+/** Public text stays searchable by substring. Opaque email claims use equality. */
+export function identitySearchMatch(query: string | null, opaqueHash: string | null) {
+  const clauses: string[] = [];
+  const parameters: string[] = [];
+  if (query !== null) {
+    const like = `%${escapeLikePattern(query.toLowerCase())}%`;
+    clauses.push(`(LOWER(i.fingerprint) LIKE ? ESCAPE '\\' OR EXISTS (
+      SELECT 1 FROM details d WHERE d.identity_fingerprint = i.fingerprint
+        AND d.path IN ('name', 'email') AND d.revoked_at IS NULL AND LOWER(d.detail) LIKE ? ESCAPE '\\'
+    ))`);
+    parameters.push(like, like);
+  }
+  if (opaqueHash !== null) {
+    clauses.push(`i.fingerprint IN (SELECT identity_fingerprint FROM details
+      WHERE path = 'opaque::email' AND revoked_at IS NULL AND detail = ?)`);
+    parameters.push(opaqueHash);
+  }
+  return { clause: `(${clauses.join(" OR ") || "FALSE"})`, parameters };
+}
+
 export async function searchIdentities(
   db: DatabaseAdapter,
   query: string,
@@ -1011,30 +1032,24 @@ export async function searchIdentities(
 ): Promise<{ results: SearchResult[]; total: number }> {
   const { page = 1, limit = 10, includeRevoked = false } = options;
   const offset = (page - 1) * limit;
-  const like = `%${escapeLikePattern(query.toLowerCase())}%`;
-
-  const baseJoin =
-    "FROM identities i LEFT JOIN details d ON d.identity_fingerprint = i.fingerprint AND d.path IN ('name', 'email') AND d.revoked_at IS NULL";
-  const matchClause =
-    "(LOWER(i.fingerprint) LIKE ? ESCAPE '\\' OR LOWER(d.detail) LIKE ? ESCAPE '\\')";
+  const { clause, parameters } = identitySearchMatch(query, opaqueEmailSearchHash(query));
   const revokedFilter = includeRevoked
     ? ""
-    : "AND NOT EXISTS (SELECT 1 FROM revocations r WHERE r.identity_fingerprint = i.fingerprint AND r.type = 'identity')";
+    : "AND i.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM revocations r WHERE r.identity_fingerprint = i.fingerprint AND r.type = 'identity')";
+  const filter = `FROM identities i WHERE ${clause} ${revokedFilter}`;
 
-  const countQuery =
-    `SELECT COUNT(DISTINCT i.fingerprint) ${baseJoin} WHERE ${matchClause} ${revokedFilter}`;
-  const totalRows = await db.query<[number | string | bigint]>(countQuery, [
-    like,
-    like,
-  ]);
+  const totalRows = await db.query<[number | string | bigint]>(
+    `SELECT COUNT(*) ${filter}`,
+    parameters,
+  );
   const total = coerceNumber(totalRows[0]?.[0] ?? null) ?? 0;
 
   const listQuery =
-    `SELECT DISTINCT i.fingerprint, i.signing_key_type, i.encryption_key_type, i.created_at ` +
-    `${baseJoin} WHERE ${matchClause} ${revokedFilter} ORDER BY i.created_at ASC LIMIT ? OFFSET ?`;
+    `SELECT i.fingerprint, i.signing_key_type, i.encryption_key_type, i.created_at ` +
+    `${filter} ORDER BY i.created_at ASC, i.fingerprint ASC LIMIT ? OFFSET ?`;
   const rows = await db.query<
     [string, string, string, number | string | bigint]
-  >(listQuery, [like, like, limit, offset]);
+  >(listQuery, [...parameters, limit, offset]);
   const results: SearchResult[] = [];
   for (const [fp, skt, ekt, created_at] of rows) {
     results.push({

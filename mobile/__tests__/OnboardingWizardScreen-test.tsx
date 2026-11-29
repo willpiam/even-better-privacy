@@ -100,8 +100,13 @@ async function enterUsername(name: string) {
     jest.advanceTimersByTime(350);
   });
 }
-async function createMailbox() {
+async function createMailbox(publication = 'opaque') {
   await press('onboarding-address-next');
+  expect(button('onboarding-publication-next').props.disabled).toBe(true);
+  await act(async () => {
+    tree.root.findAllByProps({testID: `onboarding-email-publication-${publication}`})[0].props.onPress();
+  });
+  await press('onboarding-publication-next');
   await act(async () =>
     field('onboarding-unlock-password').props.onChangeText('secret'),
   );
@@ -177,14 +182,14 @@ it('keeps production signup available when test mail is enabled', async () => {
   await mount(true);
   await press('onboarding-domain-production');
   await enterUsername('longusername');
-  await createMailbox();
+  await createMailbox('plaintext');
   expect(checkEbpUsername).toHaveBeenCalledWith(
     PRODUCTION_KEY_SERVER,
     'longusername',
     false,
   );
   expect(signupEbpMailbox).toHaveBeenCalledWith(
-    expect.objectContaining({testMode: false, config: config(false)}),
+    expect.objectContaining({testMode: false, config: config(false), emailPublication: 'plaintext'}),
   );
   expect(createTestPaymentOrder).not.toHaveBeenCalled();
 });
@@ -195,7 +200,7 @@ it('creates long test names without payment assets or checkout', async () => {
   await enterUsername('longusername');
   await createMailbox();
   expect(signupEbpMailbox).toHaveBeenCalledWith(
-    expect.objectContaining({testMode: true, config: config(true)}),
+    expect.objectContaining({testMode: true, config: config(true), emailPublication: 'opaque'}),
   );
   expect(fetchTestPaymentAssets).not.toHaveBeenCalled();
   expect(createTestPaymentOrder).not.toHaveBeenCalled();

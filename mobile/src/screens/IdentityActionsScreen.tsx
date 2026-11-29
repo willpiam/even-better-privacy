@@ -6,6 +6,8 @@ import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {IdentitiesStackParamList} from '../navigation/AppNavigator';
 import {deleteIdentity, readIdentityRaw} from '../services/storage';
 import {requestVerifyEmail} from '../services/contacts';
+import EmailVerificationBadge from '../components/EmailVerificationBadge';
+import {isEmailDetailPath} from '../../../common/EmailDetails';
 import {publishIdentity} from '../services/publish';
 import {addDetail, publishDetail} from '../services/details';
 import {
@@ -510,36 +512,39 @@ export default function IdentityActionsScreen({
                 : 'Unlock the identity to load details.'}
             </Text>
           ) : (
-            details.map(item => (
-              <Card key={item.path} padded style={styles.detailCard}>
-                <Text style={styles.detail}>
-                  {item.path}: {item.detail}
-                </Text>
-                {isEmailVerified(item, publication) ? (
-                  <Text
-                    style={styles.success}
-                    testID={`identity-email-verified-${item.path}`}>
-                    ✓ Email verified
+            details.map(item => {
+              const email = isEmailDetailPath(item.path);
+              const verified = !locallyRevoked && isEmailVerified(item, publication);
+              const published = isDetailPublished(item, publication);
+              return (
+                <Card key={item.path} padded style={styles.detailCard}>
+                  <Text style={styles.detail}>
+                    {item.path}: {item.detail}
                   </Text>
-                ) : isDetailPublished(item, publication) &&
-                  (item.path === 'email' || item.path === 'opaque::email') ? (
-                  <AppButton
-                    title="Verify email"
-                    testID={`identity-verify-${item.path}`}
-                    variant="secondary"
-                    onPress={() => onVerifyEmail(item.path, item.detail)}
-                  />
-                ) : publication.state === 'published' &&
-                  !isDetailPublished(item, publication) ? (
-                  <AppButton
-                    title="Publish detail"
-                    testID={`identity-publish-detail-${item.path}`}
-                    variant="secondary"
-                    onPress={() => onPublishDetail(item.path)}
-                  />
-                ) : null}
-              </Card>
-            ))
+                  {email ? (
+                    <EmailVerificationBadge
+                      verified={verified}
+                      testID={`identity-email-${verified ? 'verified' : 'unverified'}-${item.path}`}
+                    />
+                  ) : null}
+                  {!locallyRevoked && !verified && published && email ? (
+                    <AppButton
+                      title="Verify email"
+                      testID={`identity-verify-${item.path}`}
+                      variant="secondary"
+                      onPress={() => onVerifyEmail(item.path, item.detail)}
+                    />
+                  ) : !locallyRevoked && publication.state === 'published' && !published ? (
+                    <AppButton
+                      title="Publish detail"
+                      testID={`identity-publish-detail-${item.path}`}
+                      variant="secondary"
+                      onPress={() => onPublishDetail(item.path)}
+                    />
+                  ) : null}
+                </Card>
+              );
+            })
           )}
 
           {sessionUnlocked ? (
@@ -742,7 +747,6 @@ export default function IdentityActionsScreen({
 }
 
 const styles = StyleSheet.create({
-  success: {color: colors.success, fontSize: 13, fontWeight: '600'},
   name: {fontWeight: '700', fontSize: 18, color: colors.text, marginBottom: 6},
   meta: {fontSize: typography.caption, color: colors.muted, marginTop: 4},
   fp: {

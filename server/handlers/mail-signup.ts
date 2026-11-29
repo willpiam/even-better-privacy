@@ -1,5 +1,6 @@
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { EMAIL_DETAIL_PATHS, emailDetailMatches, publishedMailboxDetail } from "../../common/EmailDetails.ts";
 import {
   buildMailDeleteDetail,
   buildMailPasswordResetDetail,
@@ -349,6 +350,11 @@ export async function handleMailSignup(
     return json({ error: SHORT_ADDRESS_REASON }, 400);
   }
   const email = `${username}@${settings.domain}`;
+  const publication = payload.emailPublication === undefined ? "plaintext" : payload.emailPublication;
+  if (publication !== "opaque" && publication !== "plaintext") {
+    return json({ error: "emailPublication must be plaintext or opaque" }, 400);
+  }
+  const { path, detail } = publishedMailboxDetail(email, publication);
 
   const mailPassword = validateMailPassword(payload.mailPassword);
   if (!mailPassword) {
@@ -383,12 +389,13 @@ export async function handleMailSignup(
   if (!mailbox && await isMailboxUsernameTaken(db, username, settings.domain)) {
     return json({ error: "That address is taken." }, 409);
   }
-  const existingEmail = await getDetailRecord(db, fingerprint, "email");
-  if (existingEmail && existingEmail.revoked_at === null) {
+  const existingEmail = await getDetailRecord(db, fingerprint, path);
+  if (existingEmail?.revoked_at === null ||
+    (path === "opaque::email" && (await getDetailRecord(db, fingerprint, "email"))?.revoked_at === null)) {
     return json({ error: "this identity already has an email detail" }, 409);
   }
 
-  const proofResult = verifyDetailProof(identity, "email", email, detailProof);
+  const proofResult = verifyDetailProof(identity, path, detail, detailProof);
   if (!proofResult.ok) {
     return json({ error: proofResult.error ?? "invalid proof" }, 400);
   }
@@ -473,8 +480,9 @@ export async function handleMailSignup(
       if (await isIdentityRevoked(db, fingerprint)) {
         throw new MailSignupConflict("identity is revoked");
       }
-      const currentEmail = await getDetailRecord(db, fingerprint, "email");
-      if (currentEmail && currentEmail.revoked_at === null) {
+      const currentEmail = await getDetailRecord(db, fingerprint, path);
+      if (currentEmail?.revoked_at === null ||
+        (path === "opaque::email" && (await getDetailRecord(db, fingerprint, "email"))?.revoked_at === null)) {
         throw new MailSignupConflict(
           "this identity already has an email detail",
         );
@@ -486,24 +494,9 @@ export async function handleMailSignup(
       );
       if (!currentNonce.ok) throw new MailSignupConflict(currentNonce.error);
       const createdAt = proofResult.record.timestamp;
-      if (currentEmail) {
-        await updateDetail(db, {
-          fingerprint,
-          path: "email",
-          detail: email,
-          proof: detailProof,
-          createdAt,
-        });
-      } else {
-        await insertDetail(db, {
-          fingerprint,
-          path: "email",
-          detail: email,
-          proof: detailProof,
-          createdAt,
-        });
-      }
-      await markDetailVerified(db, fingerprint, "email", now);
+      const claim = { fingerprint, path, detail, proof: detailProof, createdAt };
+      await (currentEmail ? updateDetail : insertDetail)(db, claim);
+      await markDetailVerified(db, fingerprint, path, now);
       if (paidOrder && !await fulfillPaymentOrder(db, paidOrder.orderId)) {
         throw new MailSignupConflict("payment order is no longer available");
       }
@@ -586,8 +579,13 @@ export async function handleMailResetPassword(
   }
 
   const email = `${mailbox.username}@${mailbox.domain}`;
+  // A restored identity can sign for its mailbox domain without knowing the address.
+  const domain = payload.mailboxDomain;
+  if (domain !== undefined && (typeof domain !== "string" || !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(domain))) {
+    return json({ error: "invalid mailbox domain" }, 400);
+  }
   const expectedDetail = buildMailPasswordResetDetail(
-    email,
+    domain ? `@${domain}` : email,
     sha256Hex(mailPassword),
   );
   const proofResult = verifyDetailProof(
@@ -603,6 +601,9 @@ export async function handleMailResetPassword(
   if (age > RESET_PROOF_MAX_AGE_MS || age < -RESET_PROOF_MAX_SKEW_MS) {
     return json({ error: "proof expired; try again" }, 400);
   }
+  if (domain && domain !== mailbox.domain) {
+    return json({ error: "no mailbox for this domain" }, 404);
+  }
 
   try {
     await stalwart.setPassword(mailbox.stalwartId, mailPassword);
@@ -610,7 +611,8 @@ export async function handleMailResetPassword(
     console.error("stalwart setPassword failed:", err);
     return json({ error: "mail server could not update the password" }, 502);
   }
-  return json({ ok: true, email, ...connectionInfo(settings) });
+  const mailboxSettings = mailbox.domain === TEST_MAIL_DOMAIN ? mailSettingsForMode("test") : settings;
+  return json({ ok: true, email, ...connectionInfo(mailboxSettings) });
 }
 
 export async function handleMailDelete(
@@ -711,9 +713,11 @@ async function removeHostedMailbox(
       if (!current || current.stalwartId !== mailbox.stalwartId || current.fingerprint !== fingerprint) return;
 
       // The revoked detail keeps the original signup nonce on record.
-      const emailDetail = await getDetailRecord(tx, fingerprint, "email");
-      if (emailDetail?.revoked_at === null && emailDetail.detail.toLowerCase() === email) {
-        await revokeDetail(tx, fingerprint, "email", proof, now);
+      for (const path of EMAIL_DETAIL_PATHS) {
+        const claim = await getDetailRecord(tx, fingerprint, path);
+        if (claim?.revoked_at === null && emailDetailMatches(path, claim.detail, email)) {
+          await revokeDetail(tx, fingerprint, path, proof, now);
+        }
       }
       await retireMailUsername(tx, { username, domain, fingerprint, retiredAt: now });
       await deleteMailbox(tx, username, domain);
@@ -747,7 +751,13 @@ async function removeE2eMailbox(
   const mailbox = await getMailboxByUsername(db, username, domain);
   if (!mailbox) return;
   if (mailbox.stalwartId) await stalwart.destroyUser(mailbox.stalwartId);
-  await deleteDetail(db, mailbox.fingerprint, "email");
+  const email = `${username}@${domain}`;
+  for (const path of EMAIL_DETAIL_PATHS) {
+    const claim = await getDetailRecord(db, mailbox.fingerprint, path);
+    if (claim && emailDetailMatches(path, claim.detail, email)) {
+      await deleteDetail(db, mailbox.fingerprint, path);
+    }
+  }
   await deleteMailbox(db, username, domain);
 }
 

@@ -52,6 +52,7 @@ jest.mock('../src/services/mail/ebpSignup', () => ({
 const signup: PendingSignup = {
   server: 'https://keys.pqpost.com', domain: 'test.pqpost.com',
   identityName: 'Personal', username: 'alice', orderId: '123e4567-e89b-42d3-a456-426614174000', testMode: true,
+  emailPublication: 'opaque',
 };
 const mailbox = {
   email: 'alice@test.pqpost.com',
@@ -103,7 +104,7 @@ it('resumes after an unmount, checks the same order, then completes after paymen
   jest.mocked(fetchPaymentOrderStatus).mockResolvedValue('confirmed');
   await mount();
   await resume();
-  expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({identityName: 'Personal', username: 'alice'}));
+  expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({identityName: 'Personal', username: 'alice', emailPublication: 'opaque'}));
   expect(createTestPaymentOrder).not.toHaveBeenCalled();
   expect(await pendingSignups(signup.server, signup.domain, true)).toEqual([]);
 });

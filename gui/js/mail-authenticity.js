@@ -2,6 +2,8 @@
 // computes badgeKind/badgeLabel (common/MailAuthenticity.ts); this module only
 // renders them.
 
+import { emailVerificationBadge } from "./email-details.js";
+
 const BADGE_CLASS_BY_KIND = {
   good: "valid",
   caution: "warning",
@@ -30,9 +32,9 @@ export function resolveBadgeKind(result) {
   if (BADGE_CLASS_BY_KIND[result.badgeKind]) return result.badgeKind;
   if (result.verified === false) return "bad";
   if (result.verified === true) {
-    return result.signerMatchesSenderEmail === false || result.signerEmailVerified === false
-      ? "caution"
-      : "good";
+    return result.signerMatchesSenderEmail === true && result.signerEmailVerified === true
+      ? "good"
+      : "caution";
   }
   return "neutral";
 }
@@ -140,6 +142,9 @@ export function openMailAuthenticityModal(result = currentResult) {
   }
   setText("mail-authenticity-from", result.messageFrom || "(missing)");
   setText("mail-authenticity-signer-email", result.signerEmail || "(none)");
+  if (result.signerEmail && result.signerEmailVerified !== true) {
+    document.getElementById("mail-authenticity-signer-email")?.insertAdjacentHTML("beforeend", ` ${emailVerificationBadge(false)}`);
+  }
   setText("mail-authenticity-matched-path", result.matchedEmailPath || "(none)");
   setText("mail-authenticity-opaque", result.opaqueEmailMatched ? "Yes" : "No");
   setText("mail-authenticity-from-note", fromNote(result));

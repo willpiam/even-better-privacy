@@ -2,6 +2,8 @@
 // Search results are substring hits, so callers must run them through this
 // filter before treating a fingerprint as the recipient.
 
+import { hasVerifiedEmail } from "./EmailDetails.ts";
+
 export const VERIFIED_EMAIL_SEARCH_PAGE_SIZE = 100;
 export const VERIFIED_EMAIL_SEARCH_MAX_PAGES = 10;
 
@@ -33,43 +35,16 @@ export type RecipientResolution =
   | { action: "import"; fingerprint: string }
   | { action: "unresolved" };
 
-function detailValue(
-  details: Record<string, unknown> | undefined,
-  path: string,
-): string | null {
-  if (!details) return null;
-  const value = details[path];
-  if (Array.isArray(value)) {
-    const first = value[0];
-    return typeof first === "string" && first.length > 0 ? first : null;
-  }
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function isVerified(
-  detailsMeta: Record<string, unknown> | undefined,
-  path: string,
-): boolean {
-  const entry = detailsMeta?.[path];
-  if (!entry || typeof entry !== "object") return false;
-  return (entry as { verified?: unknown }).verified === true;
-}
-
 export function matchVerifiedEmailIdentities(
   candidates: EmailIdentityCandidate[],
   email: string,
 ): VerifiedEmailMatch {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized.includes("@")) return { status: "none" };
+  if (!email.includes("@")) return { status: "none" };
   const fingerprints = new Set<string>();
   for (const candidate of candidates) {
-    if (!candidate || candidate.revoked) continue;
+    if (!candidate) continue;
     const fingerprint = candidate.fingerprint?.trim() ?? "";
-    if (!fingerprint) continue;
-    if (candidate.revokedDetails?.includes("email")) continue;
-    const value = detailValue(candidate.details, "email");
-    if (!value || value.trim().toLowerCase() !== normalized) continue;
-    if (!isVerified(candidate.detailsMeta, "email")) continue;
+    if (!fingerprint || !hasVerifiedEmail(candidate, email)) continue;
     fingerprints.add(fingerprint);
   }
   if (fingerprints.size === 1) {

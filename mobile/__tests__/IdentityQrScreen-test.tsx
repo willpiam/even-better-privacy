@@ -15,6 +15,10 @@ jest.mock('react-native-svg', () => {
   return {__esModule: true, default: View, Path: View, Rect: View};
 });
 jest.mock('../src/services/storage', () => ({readIdentityRaw: jest.fn()}));
+jest.mock('../src/services/settings', () => ({getServerUrl: async () => 'https://keys.example.test'}));
+jest.mock('../src/services/identityPublication', () => ({
+  fetchIdentityPublication: async () => ({state: 'unpublished'}),
+}));
 jest.mock('../src/services/contactNfc', () => ({
   ...jest.requireActual('../src/services/contactNfc'),
   useContactNfcCapability: () => true,

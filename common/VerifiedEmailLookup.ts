@@ -1,4 +1,5 @@
 import { discardResponseBody } from "./Discovery.ts";
+import { setIdentitySearchQuery } from "./EmailDetails.ts";
 import { normalizeServerUrl } from "./ServerPolicy.ts";
 import {
   matchVerifiedEmailIdentities,
@@ -15,7 +16,7 @@ export async function lookupVerifiedEmail(
   const base = normalizeServerUrl(server);
   const exact = await fetchImpl(
     `${base}/api/v1/identities/by-verified-email?email=${
-      encodeURIComponent(email.trim().toLowerCase())
+      encodeURIComponent(email.trim())
     }`,
   );
   if (exact.status !== 404) {
@@ -31,9 +32,9 @@ export async function lookupVerifiedEmail(
   await discardResponseBody(exact);
   return searchVerifiedEmailIdentity(email, async (page, limit) => {
     const url = new URL(`${base}/api/v1/identities/search`);
+    setIdentitySearchQuery(url.searchParams, email);
     for (
       const [key, value] of Object.entries({
-        query: email,
         page,
         limit,
         view: "summary",

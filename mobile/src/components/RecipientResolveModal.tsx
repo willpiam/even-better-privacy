@@ -1,8 +1,9 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {FlatList, Modal, StyleSheet, Text, View} from 'react-native';
 import {listContacts, type StoredContact} from '../services/contacts';
+import {hasVerifiedEmail, opaqueEmailSearchHash} from '../../../common/EmailDetails';
 import {
-  contactSearchHaystack,
+  contactMatchesSearch,
   storedContactToLike,
 } from '../services/contactDisplay';
 import ContactListRow from './ContactListRow';
@@ -18,7 +19,7 @@ type Props = {
   /** When set (ambiguous match), these contacts are shown first with empty search. */
   preferredContacts?: StoredContact[];
   onCancel: () => void;
-  onSelectContact: (name: string) => void;
+  onSelectContact: (name: string, emailVerified: boolean) => void;
   onMarkUnencrypted: () => void;
 };
 
@@ -61,9 +62,8 @@ export default function RecipientResolveModal({
     if (!q) {
       return pool;
     }
-    return pool.filter(item =>
-      contactSearchHaystack(storedContactToLike(item)).includes(q),
-    );
+    const opaqueHash = opaqueEmailSearchHash(query);
+    return pool.filter(item => contactMatchesSearch(storedContactToLike(item), q, opaqueHash));
   }, [contacts, preferredContacts, query]);
 
   return (
@@ -97,7 +97,7 @@ export default function RecipientResolveModal({
                 showAvatar={false}
                 showChevron={false}
                 showDivider={index < filtered.length - 1}
-                onPress={() => onSelectContact(item.name)}
+                onPress={() => onSelectContact(item.name, hasVerifiedEmail(item.contact, email))}
               />
             )}
           />

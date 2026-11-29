@@ -182,6 +182,8 @@ it('shows email verification only for an unverified published address', async ()
     identity: {...record, detailsMeta: {}},
   };
   await mount();
+  expect(has('identity-email-unverified-email')).toBe(true);
+  expect(text()).toContain('Unverified email');
   await act(async () => press('identity-open-verify-email'));
   expect(navigation.navigate).toHaveBeenCalledWith('IdentityDetails', {
     identityName: 'Alice',

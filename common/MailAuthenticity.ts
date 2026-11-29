@@ -2,6 +2,7 @@
 // app and the desktop GUI backend. Pure functions only.
 
 import { sha256Hex } from "../core/MessageHash.ts";
+import { isEmailClaimVerified } from "./EmailDetails.ts";
 
 export type MailVerifyStatus =
   | "unsigned"
@@ -151,8 +152,7 @@ export function matchFromToIdentity(
 
 /**
  * From-header comparison plus the verification flag of the matching claim.
- * When the signer has a claim that does not match From, signerEmailVerified
- * reflects whether any of its email claims are verified.
+ * Verification belongs to the exact email claim displayed for the signer.
  */
 export function resolveSignerEmailClaim(
   contact: AuthenticityContact,
@@ -165,22 +165,9 @@ export function resolveSignerEmailClaim(
   signerEmailVerified: boolean | null;
 } {
   const match = matchFromToIdentity(contact, messageFrom);
-  let signerEmailVerified: boolean | null = null;
-  if (match.matchedPath) {
-    const meta = getDetailMeta(contact.detailsMeta, match.matchedPath);
-    signerEmailVerified = meta ? meta.verified : false;
-  } else if (
-    getDetailValue(contact.details, "email") ||
-    getDetailValue(contact.details, "opaque::email")
-  ) {
-    const emailMeta = getDetailMeta(contact.detailsMeta, "email");
-    const opaqueMeta = getDetailMeta(contact.detailsMeta, "opaque::email");
-    if (emailMeta || opaqueMeta) {
-      signerEmailVerified = Boolean(
-        emailMeta?.verified || opaqueMeta?.verified,
-      );
-    }
-  }
+  const displayedPath = match.matchedPath ?? (match.signerEmail ? "email" : null);
+  const signerEmailVerified = displayedPath ? isEmailClaimVerified(contact, displayedPath)
+    : getDetailValue(contact.details, "opaque::email") ? false : null;
   return {
     signerEmail: match.signerEmail,
     opaqueEmailMatched: match.opaqueEmailMatched,
@@ -218,14 +205,9 @@ export function deriveBadgeKind(summary: {
   if (summary.verifyStatus === "invalid" || summary.verified === false) {
     return "bad";
   }
-  // Signature valid (possibly unknown signer / unbound)
-  if (summary.signerMatchesSenderEmail === false) {
-    return "caution";
-  }
-  if (summary.signerEmailVerified === false) {
-    return "caution";
-  }
-  return "good";
+  return summary.signerMatchesSenderEmail === true && summary.signerEmailVerified === true
+    ? "good"
+    : "caution";
 }
 
 export function badgeLabel(kind: AuthenticityBadgeKind): string {

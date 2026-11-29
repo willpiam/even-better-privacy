@@ -14,6 +14,7 @@ export type {ComposeIntent};
 
 export type RecipientChip = ComposeChip & {
   id: string;
+  emailVerified?: boolean;
   /** Saved contacts that share this address (shown first in the resolve modal). */
   preferredContacts?: StoredContact[];
 };
@@ -99,7 +100,7 @@ export function splitPendingInput(text: string): {
 
 export type ChipResolution = Pick<
   RecipientChip,
-  'state' | 'contact' | 'note' | 'preferredContacts'
+  'state' | 'contact' | 'note' | 'preferredContacts' | 'emailVerified'
 >;
 
 /** Local contacts (email and opaque::email), then the key server. */
@@ -115,7 +116,8 @@ export async function resolveChipAddress(
   try {
     const outcome = await deps.resolveVerifiedRecipient(email);
     if (outcome.status === 'unique') {
-      return {state: 'encrypted', contact: outcome.name};
+      return {state: 'encrypted', contact: outcome.name,
+        ...(outcome.emailVerified === undefined ? {} : {emailVerified: outcome.emailVerified})};
     }
     const matches = await deps.findContactsByEmail(email);
     return {

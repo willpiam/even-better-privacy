@@ -10,6 +10,7 @@ export default function ListRow({
   avatarText,
   icon,
   badge,
+  warning,
   badgeVariant = 'default',
   onPress,
   showChevron = true,
@@ -22,6 +23,7 @@ export default function ListRow({
   avatarText?: string;
   icon?: IconName;
   badge?: string;
+  warning?: string;
   badgeVariant?: 'default' | 'danger';
   onPress?: () => void;
   showChevron?: boolean;
@@ -69,6 +71,7 @@ export default function ListRow({
             {subtitle}
           </Text>
         ) : null}
+        {warning ? <Text style={[styles.badge, styles.badgeDanger]}>{warning}</Text> : null}
         {badge ? (
           <Text
             style={[

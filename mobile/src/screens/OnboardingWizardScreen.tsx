@@ -7,6 +7,8 @@ import {useFocusEffect, useNavigation} from '@react-navigation/native';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import AppButton from '../components/AppButton';
+import SegmentedControl from '../components/SegmentedControl';
+import type {EmailPublication} from '../../../common/EmailDetails';
 import Card from '../components/Card';
 import StatusBanner from '../components/StatusBanner';
 import {randomHex, validatePassword} from '../ebpCore';
@@ -79,6 +81,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const [username, setUsername] = useState('');
   const [usernameHint, setUsernameHint] = useState('');
   const [usernameOk, setUsernameOk] = useState(false);
+  const [emailPublication, setEmailPublication] = useState<EmailPublication>();
   const [testMailEnabled, setTestMailEnabled] = useState(false);
   const [testMode, setTestMode] = useState(false);
   const [configLoading, setConfigLoading] = useState(true);
@@ -305,11 +308,12 @@ export default function OnboardingWizardScreen(): JSX.Element {
     setTasks(prev => ({...prev, [key]: value}));
 
   const signupCheckpoint = (name = identityName, id = orderId): PendingSignup => ({
-    server, domain, identityName: name, username: normalizedUsername, orderId: id, testMode,
+    server, domain, identityName: name, username: normalizedUsername, orderId: id, testMode, emailPublication,
   });
 
   const runCreate = async () => {
     if (creating.current) return;
+    if (!emailPublication) return;
     if (!config?.enabled) return;
     if (testMode && config.domain !== TEST_MAIL_DOMAIN) return;
     if (paid && (!testMode || domain !== TEST_MAIL_DOMAIN)) return;
@@ -366,6 +370,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
             username: normalizedUsername,
             domain,
             server,
+            emailPublication,
           });
           id = created.orderId;
         }
@@ -407,6 +412,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
         server,
         config,
         testMode,
+        emailPublication,
       });
       setTask('mailbox', 'done');
       if (paid) {
@@ -502,6 +508,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
     setUsernameHint('');
     setUsernameOk(false);
     setPaid(false);
+    setEmailPublication(undefined);
     setIdentityName(currentIdentity);
     setPublished(false);
     setPassword('');
@@ -529,6 +536,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setUsernameOk(true);
       setIdentityName(signup.identityName);
       setOrderId(signup.orderId);
+      setEmailPublication(signup.emailPublication);
       setPaid(true);
       setUseExisting(true);
       setResuming(true);
@@ -537,7 +545,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setPassword('');
       setPasswordHint('');
       setTasks({keys: 'done', publish: 'pending', mailbox: 'pending'});
-      setStep('unlock');
+      setStep(signup.action === 'restore' || signup.emailPublication ? 'unlock' : 'publication');
     } catch (error) {
       setConfigError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -610,6 +618,11 @@ export default function OnboardingWizardScreen(): JSX.Element {
 
   const onAddressNext = () => {
     if (!usernameOk) return;
+    setStep('publication');
+  };
+
+  const onPublicationNext = () => {
+    if (!emailPublication) return;
     if (useExisting) {
       setStep('unlock');
       return;
@@ -697,6 +710,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
               setUsernameHint('');
               setUsernameOk(false);
               setPaid(false);
+              setEmailPublication(undefined);
               setStep(wizardSteps(false, testMailEnabled)[1]);
             }}
           />
@@ -805,6 +819,33 @@ export default function OnboardingWizardScreen(): JSX.Element {
         </Card>
       ) : null}
 
+      {step === 'publication' ? (
+        <Card padded style={styles.stack}>
+          <Text style={styles.title}>How should people find you?</Text>
+          <Text style={styles.hint}>
+            <Text style={styles.label}>Plaintext. </Text>
+            Publish your email address. People can find you by searching for your username or full address.
+          </Text>
+          <Text style={styles.hint}>
+            <Text style={styles.label}>Opaque. </Text>
+            Publish a hash of your address. To find you by email, people need to enter or guess your exact full address.
+          </Text>
+          <SegmentedControl
+            testID="onboarding-email-publication"
+            options={[
+              {label: 'Plaintext', value: 'plaintext'},
+              {label: 'Opaque', value: 'opaque'},
+            ]}
+            value={emailPublication ?? ''}
+            onChange={value => {
+              if (value === 'plaintext' || value === 'opaque') setEmailPublication(value);
+            }}
+          />
+          <AppButton title="Next" testID="onboarding-publication-next" disabled={!emailPublication} onPress={onPublicationNext} />
+          <AppButton title="Back" variant="secondary" onPress={() => setStep(resuming ? 'welcome' : 'address')} />
+        </Card>
+      ) : null}
+
       {step === 'unlock' ? (
         <Card padded style={styles.stack}>
           <Text style={styles.title}>Unlock this identity</Text>
@@ -825,7 +866,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
             testID="onboarding-unlock-next"
             onPress={onUnlockNext}
           />
-          <AppButton title="Back" variant="secondary" onPress={() => setStep(resuming ? 'welcome' : 'address')} />
+          <AppButton title="Back" variant="secondary" onPress={() => setStep(resuming ? 'welcome' : 'publication')} />
         </Card>
       ) : null}
 
@@ -856,7 +897,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
             testID="onboarding-password-next"
             onPress={() => void onPasswordNext()}
           />
-          <AppButton title="Back" variant="secondary" onPress={() => setStep('address')} />
+          <AppButton title="Back" variant="secondary" onPress={() => setStep('publication')} />
         </Card>
       ) : null}
 
@@ -1046,6 +1087,7 @@ const styles = StyleSheet.create({
   title: {fontSize: 18, fontWeight: '600', color: colors.text, marginBottom: 8},
   body: {fontSize: 14, color: colors.text, lineHeight: 20, marginBottom: 12},
   hint: {fontSize: 13, color: colors.muted, marginBottom: 8, lineHeight: 18},
+  label: {fontWeight: '700'},
   ok: {color: colors.success},
   err: {color: colors.danger},
   wordGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12},

@@ -1375,36 +1375,19 @@ li.clickable:hover .identity-item-action {
   color: var(--text-secondary);
 }
 
-.detail-tag.email-verified-tag {
-  color: var(--success);
-  background: var(--success-bg);
-  border: 1px solid var(--success);
-}
-
-.detail-tag.email-unverified-tag {
-  color: var(--warning);
-  background: var(--warning-bg);
-  border: 1px solid var(--warning);
-}
-
-.email-status-dot {
-  margin-left: 6px;
-  font-size: 0.9em;
-  vertical-align: middle;
-}
-
-.email-detail-value {
+.email-verification-warning {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  padding: 2px 6px;
+  color: var(--error);
+  background: var(--error-bg);
+  border: 1px solid var(--error);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .email-verified {
   color: var(--success);
-}
-
-.email-unverified {
-  color: var(--warning);
 }
 
 .contact-actions {
@@ -1540,6 +1523,35 @@ li.clickable:hover .click-hint {
 
 .onboarding-address input {
   flex: 1;
+}
+
+.onboarding-publication {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+}
+
+.onboarding-publication label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.onboarding-publication input[type="radio"] {
+  width: auto;
+  margin-top: 3px;
+}
+
+.onboarding-publication label strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-primary);
 }
 
 .onboarding-domain {
@@ -2125,6 +2137,13 @@ li.clickable:hover .click-hint {
 
 .recipient-chip-email {
   color: var(--text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recipient-chip-label .email-verification-warning {
+  flex-shrink: 0;
 }
 
 .recipient-chip[data-state="resolving"] {

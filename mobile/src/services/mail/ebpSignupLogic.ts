@@ -1,4 +1,5 @@
 import {validateMailUsername, type MailUsernameCheck} from '../../../../common/MailUsername';
+import type {EmailPublication} from '../../../../common/EmailDetails';
 import {DEFAULT_MAIL_ACCOUNT, type MailAccountRecord} from './types';
 
 export {validateMailUsername};
@@ -52,12 +53,14 @@ export function buildSignupRequest(params: {
   username: string;
   mailPassword: string;
   detailProof: string;
+  emailPublication?: EmailPublication;
 }): string {
   return JSON.stringify({
     fingerprint: params.fingerprint,
     username: params.username.trim().toLowerCase(),
     mailPassword: params.mailPassword,
     detailProof: params.detailProof,
+    emailPublication: params.emailPublication,
   });
 }
 
@@ -168,6 +171,7 @@ export type OnboardingWizardStep =
   | 'welcome'
   | 'domain'
   | 'address'
+  | 'publication'
   | 'password'
   | 'unlock'
   | 'phrase'
@@ -188,6 +192,7 @@ export function wizardSteps(
     'welcome',
     ...(testMailEnabled ? ['domain' as const] : []),
     'address',
+    'publication',
     ...(useExisting ? ['unlock' as const] : ['password' as const, 'phrase' as const, 'confirm' as const]),
     'create',
     'done',
@@ -253,11 +258,13 @@ export function buildMailPasswordResetRequest(params: {
   fingerprint: string;
   mailPassword: string;
   proof: string;
+  mailboxDomain?: string;
 }): string {
   return JSON.stringify({
     fingerprint: params.fingerprint,
     mailPassword: params.mailPassword,
     proof: params.proof,
+    mailboxDomain: params.mailboxDomain,
   });
 }
 

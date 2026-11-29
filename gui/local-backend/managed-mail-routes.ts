@@ -1,4 +1,5 @@
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { EMAIL_DETAIL_PATHS, emailDetailMatches, hasVerifiedEmail, publishedMailboxDetail } from "../../common/EmailDetails.ts";
 import {
   buildMailDeleteDetail,
   buildMailPasswordResetDetail,
@@ -89,7 +90,9 @@ export async function handleManagedMailRoutes(
     const server = resolveServer(ctx, toSafeString(body.server) || undefined);
     const store = identity && !identity.revocationCertificate ? await getMailStore(ctx.identityDir).catch(() => null) : null;
     const saved = store?.accounts.some(({config}) => (config.fromEmail || config.username).trim().toLowerCase() === email);
-    if (saved && identity?.details?.email?.[0]?.toLowerCase() === email) return json({action: "completed"});
+    if (saved && identity && EMAIL_DETAIL_PATHS.some((path) =>
+      emailDetailMatches(path, identity.details?.[path]?.[0], email)
+    )) return json({action: "completed"});
 
     const read = async (path: string, init?: RequestInit) => {
       const res = await fetch(apiUrl(server, path), {...init, signal: AbortSignal.timeout(4000)});
@@ -113,8 +116,7 @@ export async function handleManagedMailRoutes(
       (order?.fingerprint && order.fingerprint !== identity.fingerprint)) {
       return json({action: "unavailable", reason: remote?.revoked === true ? "Identity revoked" : "Original identity is missing"});
     }
-    const verified = remote?.fingerprint === identity.fingerprint && remote.detailsMeta?.email?.verified === true &&
-      !remote.revokedDetails?.includes("email") && remote.details?.email?.[0]?.toLowerCase() === email;
+    const verified = remote?.fingerprint === identity.fingerprint && hasVerifiedEmail(remote, email);
     const fulfilled = order?.status === "fulfilled" && order.fingerprint === identity.fingerprint && order.email?.toLowerCase() === email;
     if (verified || fulfilled) return json({action: saved ? "completed" : "restore"});
     return json({action: "resume"});
@@ -277,6 +279,7 @@ export async function handleManagedMailRoutes(
         server?: unknown;
         network?: unknown;
         asset?: unknown;
+        emailPublication?: unknown;
       }
     >(req);
     if (
@@ -338,6 +341,7 @@ export async function handleManagedMailRoutes(
         username: check.username,
         network: body.network,
         asset: body.asset,
+        emailPublication: body.emailPublication,
         proof,
       }),
     });
@@ -399,6 +403,7 @@ export async function handleManagedMailRoutes(
       username?: unknown;
       server?: unknown;
       fromName?: unknown;
+      emailPublication?: unknown;
     }>(req);
     const home = typeof body.home === "string" ? body.home : undefined;
     const identityName = typeof body.identity === "string"
@@ -412,6 +417,10 @@ export async function handleManagedMailRoutes(
       typeof body.username === "string" ? body.username : "",
     );
     if (!check.ok) throw new HttpError(STATUS.BadRequest, check.reason);
+    const publication = body.emailPublication === undefined ? "plaintext" : body.emailPublication;
+    if (publication !== "plaintext" && publication !== "opaque") {
+      throw new HttpError(STATUS.BadRequest, "emailPublication must be plaintext or opaque");
+    }
 
     const ctx = await getContext(home, identityName);
     const server = resolveServer(
@@ -434,13 +443,17 @@ export async function handleManagedMailRoutes(
       );
     }
     const email = `${check.username}@${config.domain}`;
+    const { path, detail } = publishedMailboxDetail(email, publication);
     const mailPassword = randomHex(16);
     const { identity, result } = await mutateIdentityForRequest(
       ctx,
       undefined,
       async (current) => {
-        current.attachDetail("email", email);
-        const entry = current.details.get("email");
+        if (publication === "opaque" && emailDetailMatches("email", current.getDetail("email"), email)) {
+          current.details.delete("email");
+        }
+        current.attachDetail(path, detail);
+        const entry = current.details.get(path);
         if (!entry) {
           throw new HttpError(
             STATUS.InternalServerError,
@@ -456,6 +469,7 @@ export async function handleManagedMailRoutes(
             username: check.username,
             mailPassword,
             detailProof: entry[1],
+            emailPublication: publication,
           }),
         });
         const signupResult = await res.json().catch(() => ({})) as Record<
@@ -542,11 +556,15 @@ export async function handleManagedMailRoutes(
     if (expectedEmail && !expectedEmail.endsWith(`@${config.domain}`)) {
       throw new HttpError(STATUS.Conflict, "The mailbox does not match this setup domain.");
     }
-    const email = expectedEmail || await resolveManagedEmail(identity, server, config.domain);
+    const knownEmail = expectedEmail || await resolveManagedEmail(identity, server, config.domain).catch((error) => {
+      if (error instanceof HttpError && error.status === STATUS.NotFound) return "";
+      throw error;
+    });
+    const mailboxDomain = knownEmail ? undefined : config.domain;
     const mailPassword = randomHex(16);
     identity.attachDetail(
       MAIL_PASSWORD_RESET_PATH,
-      buildMailPasswordResetDetail(email, sha256Hex(mailPassword)),
+      buildMailPasswordResetDetail(knownEmail || `@${mailboxDomain}`, sha256Hex(mailPassword)),
     );
     const proof = identity.details.get(MAIL_PASSWORD_RESET_PATH)?.[1];
     const res = await fetch(apiUrl(server, "/api/v1/mail/reset-password"), {
@@ -556,6 +574,7 @@ export async function handleManagedMailRoutes(
         fingerprint: identity.toFingerprint(),
         mailPassword,
         proof,
+        mailboxDomain,
       }),
     });
     const result = await res.json().catch(() => ({})) as Record<
@@ -567,6 +586,10 @@ export async function handleManagedMailRoutes(
         res.status === 404 ? STATUS.NotFound : STATUS.BadGateway,
         typeof result.error === "string" ? result.error : `HTTP ${res.status}`,
       );
+    }
+    const email = typeof result.email === "string" ? result.email : knownEmail;
+    if (!email || !email.endsWith(`@${config.domain}`) || (knownEmail && email !== knownEmail)) {
+      throw new HttpError(STATUS.BadGateway, "mail server returned an unexpected mailbox address");
     }
     const imap = (result.imap ?? config.imap) as MailEndpoint | undefined;
     const smtp = (result.smtp ?? config.smtp) as MailEndpoint | undefined;
@@ -641,17 +664,20 @@ export async function handleManagedMailRoutes(
       typeof body.server === "string" ? body.server : undefined,
     );
     const identity = await loadIdentityForRequest(ctx, password);
-    const config = await fetchEbpMailConfig(server);
+    const confirm = toSafeString(body.confirm, 254).toLowerCase();
+    const mode = confirm.endsWith("@test.pqpost.com") ? "test" : undefined;
+    const config = await fetchEbpMailConfig(server, mode);
     if (!config.enabled || !config.domain) {
       throw new HttpError(
         STATUS.ServiceUnavailable,
         "this key server does not offer EBP email",
       );
     }
-    const email = await resolveManagedEmail(identity, server, config.domain);
-    const confirm = typeof body.confirm === "string"
-      ? body.confirm.trim().toLowerCase()
-      : "";
+    const email = await resolveManagedEmail(identity, server, config.domain).catch((error) => {
+      if (error instanceof HttpError && error.status === STATUS.NotFound &&
+        /^[^@\s]+@[^@\s]+$/.test(confirm) && confirm.endsWith(`@${config.domain}`)) return confirm;
+      throw error;
+    });
     if (confirm !== email) {
       throw new HttpError(STATUS.BadRequest, `type ${email} to confirm`);
     }
@@ -661,7 +687,7 @@ export async function handleManagedMailRoutes(
     const res = await fetch(apiUrl(server, "/api/v1/mail/delete"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ fingerprint: identity.toFingerprint(), proof }),
+      body: JSON.stringify({ fingerprint: identity.toFingerprint(), email, proof }),
     });
     const result = await res.json().catch(() => ({})) as Record<
       string,
@@ -700,17 +726,19 @@ export async function handleManagedMailRoutes(
       // Orphaned secrets stay encrypted and unused until the PIN is entered.
     }
     let detailRemoved = false;
-    if (identity.getDetail("email")?.toLowerCase() === email) {
+    if (EMAIL_DETAIL_PATHS.some((path) => emailDetailMatches(path, identity.getDetail(path), email))) {
       try {
         const mutation = await mutateIdentityForRequest(
           ctx,
           password,
           (current) => {
-            if (
-              current.getDetail("email")?.toLowerCase() !== email
-            ) return false;
-            current.details.delete("email");
-            return true;
+            let removed = false;
+            for (const path of EMAIL_DETAIL_PATHS) {
+              if (emailDetailMatches(path, current.getDetail(path), email)) {
+                removed = current.details.delete(path) || removed;
+              }
+            }
+            return removed;
           },
         );
         detailRemoved = mutation.result;

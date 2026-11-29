@@ -22,8 +22,9 @@ async function managedMailboxHint(fingerprint: string): Promise<string> {
   if (!cfg.enabled) {
     return '';
   }
-  const email = await lookupVerifiedManagedEmail(server, fingerprint, cfg.domain);
-  return email ? managedMailboxRestoreHint(email) : '';
+  const publication = await lookupVerifiedManagedEmail(server, fingerprint, cfg.domain);
+  if (typeof publication === 'string') return managedMailboxRestoreHint(publication);
+  return publication ? 'This identity has a verified opaque email. If it is an EBP mailbox, you can restore access from Mail.' : '';
 }
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';

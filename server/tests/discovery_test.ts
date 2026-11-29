@@ -1,16 +1,20 @@
 import { assert, assertEquals } from "jsr:@std/assert@^1.0.6";
+import { sha256Hex } from "../../core/MessageHash.ts";
 import { DatabaseAdapter, type DatabaseQueryParams } from "../db/adapter.ts";
 import { SqliteDatabaseAdapter } from "../db/sqlite.ts";
 import {
   insertDetail,
   insertIdentity,
   insertRevocation,
+  markDetailVerified,
+  revokeDetail,
   revokeIdentity,
   searchIdentities,
 } from "../db/index.ts";
 import {
   handleListIdentities,
   handleSearchIdentities,
+  handleVerifiedEmailLookup,
 } from "../handlers/discovery.ts";
 
 class CountingDatabase extends DatabaseAdapter {
@@ -170,5 +174,35 @@ Deno.test("revoked email details cannot match searches even when revoked identit
     const directSearch = await searchIdentities(db, "retired@example.test");
     assertEquals(directSearch.total, 0);
     assertEquals(directSearch.results, []);
+  });
+});
+
+Deno.test("opaque email discovery matches full addresses exactly and carries verification metadata", async () => {
+  await withDiscoveryDb(async (db) => {
+    const email = "CaseSensitive@example.test";
+    const hash = sha256Hex(email);
+    for (const fingerprint of ["identity-1", "identity-2", "identity-100"]) {
+      await insertDetail(db, { fingerprint, path: "opaque::email", detail: hash, proof: "proof", createdAt: 0 });
+    }
+    await markDetailVerified(db, "identity-1", "opaque::email", verifiedAt);
+    await markDetailVerified(db, "identity-100", "opaque::email", verifiedAt);
+    const search = async (params: Record<string, string>) => (await handleSearchIdentities(
+      new URL(`http://localhost/?${new URLSearchParams(params)}`), db,
+    )).json();
+    const exact = await search({ query: email });
+    assertEquals(exact.identities.map((entry: typeof exact.identities[number]) => entry.fingerprint), ["identity-1", "identity-2"]);
+    assertEquals(exact.identities[0].detailsMeta["opaque::email"].verified, true);
+    assertEquals(exact.identities[1].detailsMeta["opaque::email"].verified, false);
+    assertEquals(exact.identities[0].details["opaque::email"][0], hash);
+    assertEquals(exact.identities[0].details.email, undefined);
+    assertEquals((await search({ opaqueEmailHash: hash, limit: "1" })).pagination.total, 2);
+    for (const query of ["CaseSensitive", email.toLowerCase(), hash.slice(0, 12)]) {
+      assertEquals((await search({ query })).identities, []);
+    }
+
+    const lookup = await handleVerifiedEmailLookup(new URL(`http://localhost/?email=${encodeURIComponent(email)}`), db);
+    assertEquals((await lookup.json()).identities.length, 1);
+    await revokeDetail(db, "identity-1", "opaque::email", null, Date.now());
+    assertEquals((await search({ query: email })).pagination.total, 1);
   });
 });

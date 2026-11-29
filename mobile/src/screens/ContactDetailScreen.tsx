@@ -19,6 +19,9 @@ import SectionTitle from '../components/SectionTitle';
 import StatusBanner from '../components/StatusBanner';
 import BusyOverlay from '../components/BusyOverlay';
 import ResolveOpaqueDetailModal from '../components/ResolveOpaqueDetailModal';
+import EmailVerificationBadge, {UNVERIFIED_EMAIL_LABEL} from '../components/EmailVerificationBadge';
+import {hasVerifiedEmail, isEmailClaimVerified, isEmailDetailPath} from '../../../common/EmailDetails';
+import {validOpaqueResolutions} from '../../../common/Contacts';
 import {colors, typography} from '../theme/tokens';
 import {statusKind} from '../theme/statusKind';
 
@@ -40,8 +43,9 @@ function showDetailRawInfo(
   value: string,
   proof: string,
   resolved?: string,
+  verified?: boolean,
 ): void {
-  const lines: string[] = [];
+  const lines: string[] = verified === false ? [UNVERIFIED_EMAIL_LABEL] : [];
   if (resolved) {
     lines.push(`Resolved: ${resolved}`);
   }
@@ -69,6 +73,7 @@ export default function ContactDetailScreen({
     signingKeyType: string;
     encryptionKeyType: string;
     details: Record<string, [string, string]>;
+    detailsMeta?: Record<string, unknown>;
     resolvedOpaqueDetails?: Record<string, string>;
     localAlias?: string;
     localDescription?: string;
@@ -95,7 +100,8 @@ export default function ContactDetailScreen({
       signingKeyType: found.contact.signingKeyType,
       encryptionKeyType: found.contact.encryptionKeyType,
       details: found.contact.details ?? {},
-      resolvedOpaqueDetails: found.contact.resolvedOpaqueDetails,
+      detailsMeta: found.contact.detailsMeta,
+      resolvedOpaqueDetails: validOpaqueResolutions(found.contact),
       localAlias:
         typeof raw.localAlias === 'string' ? raw.localAlias : undefined,
       localDescription:
@@ -238,6 +244,7 @@ export default function ContactDetailScreen({
           const value = Array.isArray(entry) ? entry[0] ?? '' : String(entry);
           const proof = Array.isArray(entry) ? entry[1] ?? '' : '';
           const opaque = isOpaquePath(path);
+          const emailVerified = isEmailDetailPath(path) ? isEmailClaimVerified(contact, path) : undefined;
           const resolved = contact.resolvedOpaqueDetails?.[path];
           let displayValue = value;
           let badge: string | null = null;
@@ -259,13 +266,14 @@ export default function ContactDetailScreen({
                   {badge ? (
                     <Text style={styles.detailBadge}>{badge}</Text>
                   ) : null}
+                  {emailVerified === undefined ? null : <EmailVerificationBadge verified={emailVerified} />}
                 </View>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Raw details for ${path}`}
                   hitSlop={8}
                   onPress={() =>
-                    showDetailRawInfo(path, value, proof, resolved)
+                    showDetailRawInfo(path, value, proof, resolved, emailVerified)
                   }
                   style={({pressed}) => [
                     styles.infoBtn,
@@ -320,6 +328,7 @@ export default function ContactDetailScreen({
         autoCorrect={false}
         spellCheck={false}
       />
+      {localEmail.trim() && !hasVerifiedEmail(contact, localEmail) ? <EmailVerificationBadge verified={false} /> : null}
       <AppButton
         title="Save notes"
         testID="contact-notes-save"

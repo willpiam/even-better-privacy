@@ -2,6 +2,7 @@ import { state, getDetailValue } from "./state.js";
 import { escapeHtml } from "./ui.js";
 import { shortFingerprint } from "./fingerprint.js";
 import { getComposeIntent } from "./compose-recipients.js";
+import { emailPreviews, emailVerificationBadge, opaqueEmailSearchHash } from "./email-details.js";
 
 const contactSearchFields = [
   { inputId: "enc-recipient", dropdownId: "enc-recipient-dropdown" },
@@ -54,8 +55,9 @@ export function initContactSearch() {
   });
 }
 
-function filterContacts(input, dropdown) {
-  const query = input.value.trim().toLowerCase();
+async function filterContacts(input, dropdown) {
+  const address = input.value.trim();
+  const query = address.toLowerCase();
   
   if (!state.contacts.length) {
     dropdown.innerHTML = '<div class="contact-search-no-results">No contacts available</div>';
@@ -65,10 +67,12 @@ function filterContacts(input, dropdown) {
     return;
   }
 
+  const opaqueHash = address.includes("@") ? await opaqueEmailSearchHash(address).catch(() => null) : null;
+  if (input.value.trim() !== address || document.activeElement !== input) return;
   const filtered = state.contacts.filter((c) => {
     const name = (c.name || "").toLowerCase();
     const fingerprint = (c.fingerprint || "").toLowerCase();
-    const email = (getDetailValue(c.details, "email") || "").toLowerCase();
+    const hasEmail = emailPreviews(c).some(({ address }) => address?.toLowerCase().includes(query));
     const detailName = (getDetailValue(c.details, "name") || "").toLowerCase();
     const alias = (c.localAlias || "").toLowerCase();
     const localEmail = (c.localEmail || "").toLowerCase();
@@ -78,7 +82,9 @@ function filterContacts(input, dropdown) {
     return (
       name.includes(query) ||
       fingerprint.includes(query) ||
-      email.includes(query) ||
+      hasEmail ||
+      (opaqueHash && !c.revoked && !c.revokedDetails?.includes("opaque::email") &&
+        getDetailValue(c.details, "opaque::email") === opaqueHash) ||
       detailName.includes(query) ||
       alias.includes(query) ||
       localEmail.includes(query)
@@ -112,10 +118,9 @@ function renderContactDropdown(contacts, dropdown, query, input) {
     item.dataset.name = c.name;
     item.dataset.fingerprint = c.fingerprint;
 
-    const email = getDetailValue(c.details, "email");
+    const emails = emailPreviews(c);
     const detailName = getDetailValue(c.details, "name");
     const alias = c.localAlias || '';
-    const dropdownEmail = email || c.localEmail || '';
     const shortFp = shortFingerprint(c.fingerprint);
 
     item.innerHTML = `
@@ -123,10 +128,10 @@ function renderContactDropdown(contacts, dropdown, query, input) {
         ${highlightMatch(escapeHtml(c.name), query)}
         ${alias ? `<span class="contact-alias" style="margin-left:6px">${highlightMatch(escapeHtml(alias), query)}</span>` : ""}
       </div>
-      ${detailName || dropdownEmail ? `
+      ${detailName || emails.length ? `
         <div class="contact-search-item-details">
           ${detailName ? `<span class="contact-search-item-detail">👤 ${highlightMatch(escapeHtml(detailName), query)}</span>` : ""}
-          ${dropdownEmail ? `<span class="contact-search-item-detail">✉️ ${highlightMatch(escapeHtml(dropdownEmail), query)}</span>` : ""}
+          ${emails.map(({label, verified}) => `<span class="contact-search-item-detail">${highlightMatch(escapeHtml(label), query)} ${emailVerificationBadge(verified)}</span>`).join("")}
         </div>
       ` : ""}
       <div class="contact-search-item-fingerprint">${highlightMatch(escapeHtml(shortFp), query)}</div>

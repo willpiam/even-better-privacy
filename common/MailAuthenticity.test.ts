@@ -173,6 +173,22 @@ Deno.test("elevateUnknownSignerVerifyStatus", () => {
   );
 });
 
+Deno.test("a verified opaque claim cannot endorse a different displayed address", () => {
+  const signer = contact({
+    details: {
+      email: ["claimed@example.com", "proof"],
+      "opaque::email": [sha256Hex("verified@example.com"), "proof"],
+    },
+    detailsMeta: { "opaque::email": { verified: true, verifiedAt: 1 } },
+  });
+  for (const messageFrom of ["claimed@example.com", "other@example.com"]) {
+    const fields = buildMailAuthenticityFields({ verified: true, verifyStatus: "valid", contact: signer, messageFrom });
+    assertEquals(fields.signerEmail, "claimed@example.com");
+    assertEquals(fields.signerEmailVerified, false);
+    assertEquals(fields.badgeKind, "caution");
+  }
+});
+
 Deno.test("buildMailAuthenticityFields prefers claims and falls back", () => {
   const fields = buildMailAuthenticityFields({
     verified: true,

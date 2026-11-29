@@ -87,6 +87,11 @@ try {
     return route.fulfill({status: 404, body: ''});
   });
   const resume = () => page.getByRole('button', {name: /^Resume email setup: alice@/});
+  async function choosePublication(publication) {
+    await expect(page.locator('#onboarding-publication-next')).toBeDisabled();
+    await page.locator(`[name="onboarding-email-publication"][value="${publication}"]`).check();
+    await page.click('#onboarding-publication-next');
+  }
   async function unlock() {
     await expect(page.locator('#password-modal')).toBeVisible();
     await page.fill('#password-modal-input', 'identity-secret');
@@ -108,12 +113,14 @@ try {
   await page.fill('#onboarding-username', 'alice');
   await expect(page.locator('#onboarding-address-next')).toBeEnabled();
   await page.click('#onboarding-address-next');
+  await choosePublication('opaque');
   await unlock();
   await expect(page.locator('#onboarding-checkout')).toBeVisible();
   const checkpoint = await saved();
   assert.equal(checkpoint.length, 1);
   assert.equal(JSON.parse(checkpoint[0][1]).identityName, 'Personal');
   assert.equal(JSON.parse(checkpoint[0][1]).orderId, orderId);
+  assert.equal(JSON.parse(checkpoint[0][1]).emailPublication, 'opaque');
   assert.equal(JSON.stringify(checkpoint).includes('identity-secret'), false);
 
   // Leaving during payment and returning to the same order after a full reload.
@@ -145,6 +152,7 @@ try {
   await expect(page.locator('#onboarding-result-email')).toHaveText(`alice@${domain}`);
   assert.equal((await saved()).length, 0);
   assert.equal(calls.filter(c => c.path === '/mail/ebp-payment/order').length, 1);
+  assert(calls.filter(c => c.path === '/mail/ebp-signup').every(c => c.body.emailPublication === 'opaque'));
 
   // Completion also removes the visible resume entry when setup is reopened.
   await page.click('#onboarding-open-inbox');
@@ -161,6 +169,7 @@ try {
   await reload();
   await expect(resume()).toContainText('Old identity');
   await resume().click();
+  await choosePublication('plaintext');
   await unlock();
   await expect(page.locator('#onboarding-result-email')).toHaveText(`alice@${domain}`);
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('ebp.mail.order:'))), false);

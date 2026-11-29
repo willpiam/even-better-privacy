@@ -1,4 +1,5 @@
 import {lookupVerifiedEmail} from "../../../common/VerifiedEmailLookup.ts";
+import {hasVerifiedEmail, setIdentitySearchQuery, withoutEmailVerification} from '../../../common/EmailDetails.ts';
 import {EMAIL_VERIFY_REQUEST_PATH, verificationRequestDetail} from "../../../common/MailVerification.ts";
 import {mutateIdentityForUse} from "./storage";
 import {KeyedQueue} from "../../../common/KeyedQueue.ts";
@@ -49,6 +50,7 @@ export type ServerIdentitySummary = {
   detailsMeta?: Record<string, {verified: boolean; verifiedAt: number | null}>;
   createdAt?: number;
   revoked?: boolean;
+  revokedDetails?: string[];
 };
 
 export type BrowseServerIdentitiesResult = {
@@ -139,7 +141,7 @@ export async function findContactsByEmail(
 }
 
 export type VerifiedRecipientResolution =
-  | {status: 'unique'; name: string}
+  | {status: 'unique'; name: string; emailVerified?: boolean}
   | {status: 'none'}
   | {status: 'ambiguous'};
 
@@ -154,7 +156,7 @@ export async function resolveVerifiedRecipient(
   const contacts = await listContacts();
   const local = await findContactsByEmail(email, contacts);
   if (local.length === 1) {
-    return {status: 'unique', name: local[0].name};
+    return {status: 'unique', name: local[0].name, emailVerified: hasVerifiedEmail(local[0].contact, email)};
   }
   if (local.length > 1) {
     return {status: 'ambiguous'};
@@ -170,7 +172,7 @@ export async function resolveVerifiedRecipient(
     })),
   });
   if (decision.action === 'use') {
-    return {status: 'unique', name: decision.name};
+    return {status: 'unique', name: decision.name, emailVerified: true};
   }
   if (decision.action !== 'import') {
     return {status: 'none'};
@@ -190,7 +192,7 @@ export async function resolveVerifiedRecipient(
     }
     return {status: 'none'};
   }
-  return {status: 'unique', name: saved.name};
+  return {status: 'unique', name: saved.name, emailVerified: true};
 }
 
 export async function importContact(
@@ -202,14 +204,17 @@ export async function importContact(
     typeof payload === 'string'
       ? (JSON.parse(payload) as Record<string, unknown>)
       : (payload as unknown as Record<string, unknown>);
-  let contact = normalizeExternalIdentity(parsed);
+  return saveContact(withoutEmailVerification(normalizeExternalIdentity(parsed)), name);
+}
+
+async function saveContact(contact: ExternalIdentity, name?: string) {
   const contactName = normalizeContactName(name ?? contact.fingerprint.slice(0, 16));
   const path = contactPath(contactName);
   return contactUpdates.run(path, async () => {
     const existing = await RNFS.exists(path) ? validateContact(JSON.parse(await RNFS.readFile(path, 'utf8'))) : null;
-    contact = mergeContactRefresh(existing, contact);
-    await writeFileAtomic(path, JSON.stringify(contact, null, 2));
-  return {name: contactName, fingerprint: contact.fingerprint};
+    const merged = mergeContactRefresh(existing, contact);
+    await writeFileAtomic(path, JSON.stringify(merged, null, 2));
+    return {name: contactName, fingerprint: contact.fingerprint};
   });
 }
 
@@ -219,9 +224,9 @@ export async function importScannedContact(
   email?: string,
 ): Promise<string> {
   // Normalization recomputes the fingerprint from the keys before any write.
-  const contact = normalizeExternalIdentity(
+  const contact = withoutEmailVerification(normalizeExternalIdentity(
     payload as unknown as Record<string, unknown>,
-  );
+  ));
   const contacts = await listContacts();
   const name =
     contacts.find(item => item.contact.fingerprint === contact.fingerprint)
@@ -325,7 +330,8 @@ export async function fetchContactFromServer(params: {
   }
   const normalized = normalizeExternalIdentity(body, params.fingerprint);
   if (normalized.fingerprint !== params.fingerprint) throw new Error('Server returned a different identity');
-  return importContact(normalized, params.name);
+  await ensureAppDirs();
+  return saveContact(normalized, params.name);
 }
 
 async function findContactByFingerprint(
@@ -457,7 +463,7 @@ export async function browseServerIdentities(params?: {
     url.searchParams.set('page', String(Math.max(1, Math.floor(params.page))));
   }
   if (query) {
-    url.searchParams.set('query', query);
+    setIdentitySearchQuery(url.searchParams, query);
   }
   if (params?.limit && Number.isFinite(params.limit)) {
     url.searchParams.set(

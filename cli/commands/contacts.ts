@@ -1,4 +1,5 @@
 import { validateContact, validateContactName, mergeContactRefresh } from "../../common/Contacts.ts";
+import { withoutEmailVerification } from "../../common/EmailDetails.ts";
 import { readJsonOptional, withFileLock } from "../json-store.ts";
 import { writePrivateFileAtomic } from "../atomic-file.ts";
 import { parseArgs } from "@std/cli/parse-args";
@@ -21,7 +22,7 @@ export async function cmdImportContact(
     json = await readStdin();
   }
 
-  const external = validateContact(parseStrictJson(json));
+  const external = withoutEmailVerification(validateContact(parseStrictJson(json)));
   const contactName = validateContactName(
     name ?? external.fingerprint.substring(0, 16),
   );

@@ -3,6 +3,7 @@ import { api, escapeHtml } from "./ui.js";
 import { loadAll } from "./render.js";
 import { shortFingerprint } from "./fingerprint.js";
 import { deriveComposeIntent, parseAddressList } from "./compose-recipients-logic.js";
+import { emailPreviews, emailVerificationBadge, hasVerifiedEmail, opaqueEmailSearchHash, renderEmailPreviews } from "./email-details.js";
 
 export { deriveComposeIntent };
 
@@ -27,7 +28,7 @@ function chipById(id) {
 }
 
 function contactEmail(contact) {
-  return String(getDetailValue(contact.details, "email") || contact.localEmail || "").trim();
+  return String(emailPreviews(contact).find(({address}) => address)?.address || "").trim();
 }
 
 function contactSearchFields(contact) {
@@ -40,9 +41,17 @@ function contactSearchFields(contact) {
   };
 }
 
-function contactsWithEmail(email) {
+function contactsWithEmail(email, opaqueHash) {
   const key = email.toLowerCase();
-  return state.contacts.filter((contact) => contactEmail(contact).toLowerCase() === key);
+  return state.contacts.filter((contact) => !contact.revoked && (
+    emailPreviews(contact).some(({address, path}) => address?.toLowerCase() === key && !contact.revokedDetails?.includes(path)) ||
+    (opaqueHash && !contact.revokedDetails?.includes("opaque::email") && getDetailValue(contact.details, "opaque::email") === opaqueHash)
+  ));
+}
+
+function recipientEmailVerified(chip) {
+  const contact = state.contacts.find(({name}) => name === chip.contact);
+  return Boolean(contact && hasVerifiedEmail(contact, chip.email, chip.opaqueHash));
 }
 
 function emitChange() {
@@ -117,7 +126,9 @@ async function resolveChip(id) {
   chip.seq = seq;
   const stale = () => chipById(id)?.seq !== seq;
 
-  const local = contactsWithEmail(chip.email);
+  chip.opaqueHash = await opaqueEmailSearchHash(chip.email).catch(() => null);
+  if (stale()) return;
+  const local = contactsWithEmail(chip.email, chip.opaqueHash);
   if (local.length === 1) {
     Object.assign(chip, { state: "encrypted", contact: local[0].name, note: undefined });
     emitChange();
@@ -163,7 +174,7 @@ async function resolveChip(id) {
 
 function chipLabel(chip) {
   if (chip.state === "encrypted" && chip.contact) {
-    return `${LOCK_ICON}<span>${escapeHtml(chip.contact)}</span> <span class="recipient-chip-email">&lt;${escapeHtml(chip.email)}&gt;</span>`;
+    return `${LOCK_ICON}<span>${escapeHtml(chip.contact)}</span> <span class="recipient-chip-email">&lt;${escapeHtml(chip.email)}&gt;</span>${recipientEmailVerified(chip) ? "" : emailVerificationBadge(false)}`;
   }
   return `<span>${escapeHtml(chip.email)}</span>`;
 }
@@ -218,7 +229,10 @@ function openResolveModal(id) {
   const els = resolveModalEls();
   if (!chip || !els.modal) return;
   resolveChipId = id;
-  if (els.email) els.email.textContent = chip.email;
+  if (els.email) {
+    els.email.innerHTML = escapeHtml(chip.email) +
+      (chip.contact && !recipientEmailVerified(chip) ? ` ${emailVerificationBadge(false)}` : "");
+  }
   if (els.message) {
     const base = chip.state === "encrypted"
       ? `Encrypting for ${chip.contact}. Pick a different contact, or send to this address without encryption.`
@@ -271,12 +285,12 @@ function renderResolveList(queryRaw) {
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.dataset.contactName = fields.name;
-    const detail = [fields.detailName, fields.alias && `alias: ${fields.alias}`, fields.email]
+    const detail = [fields.detailName, fields.alias && `alias: ${fields.alias}`]
       .filter(Boolean)
       .join(" • ");
     li.innerHTML = `
       <div class="contact-search-item-name">${escapeHtml(fields.name || "(no name)")}</div>
-      <div class="contact-search-item-details"><span class="contact-search-item-detail">${escapeHtml(detail)}</span></div>
+      <div class="contact-search-item-details"><span class="contact-search-item-detail">${escapeHtml(detail)}</span>${renderEmailPreviews(contact)}</div>
       <div class="contact-search-item-fingerprint">${escapeHtml(shortFingerprint(fields.fingerprint))}</div>
     `;
     const choose = () => {

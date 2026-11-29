@@ -3,6 +3,7 @@ import { handleRequest } from "../routes.ts";
 import { initSecurity, setCsrfTokenForTest } from "../security.ts";
 import { Identity } from "../../../core/Identity.ts";
 import { hexToString } from "../../../core/Hex.ts";
+import { sha256Hex } from "../../../core/MessageHash.ts";
 
 const TEST_TOKEN = "s".repeat(64);
 const PASSWORD = "Correct-Horse-Battery-9";
@@ -15,6 +16,7 @@ type SignupBody = {
   username: string;
   mailPassword: string;
   detailProof: string;
+  emailPublication?: string;
 };
 
 function req(method: string, path: string, body?: unknown): Request {
@@ -165,6 +167,34 @@ Deno.test({
       }));
       assertEquals((await (await reconcile("wizard")).json()).action, "completed");
       assertEquals((await (await reconcile("removed")).json()).action, "unavailable");
+    });
+  },
+});
+
+Deno.test({
+  name: "ebp-signup: opaque publication signs and stores the hash while the account retains its address",
+  permissions: { read: true, write: true, env: true, net: true, sys: ["hostname"] },
+  fn: async () => {
+    await withEnv(async (home, signups) => {
+      await createIdentity(home);
+      const email = `opaquebox@${DOMAIN}`;
+      const res = await handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
+        home, server: SERVER, password: PASSWORD, username: "opaquebox",
+        emailPublication: "opaque",
+      }));
+      const body = await res.json();
+      assertEquals(res.status, 200, JSON.stringify(body));
+      assertEquals(body.email, email);
+      assertEquals(signups[0].emailPublication, "opaque");
+      const publicRecord = await (await handleRequest(req("GET", `/api/v1/identity/public?home=${encodeURIComponent(home)}&server=${SERVER}`))).json();
+      const [claim] = publicRecord.details;
+      assertEquals(claim.path, "opaque::email");
+      assertEquals(claim.detail, sha256Hex(email));
+      assertEquals(JSON.stringify(publicRecord).includes(email), false);
+      const reconcile = await handleRequest(req("POST", "/api/v1/mail/ebp-signup/resume-state", {
+        home, server: SERVER, identity: "wizard", email,
+      }));
+      assertEquals((await reconcile.json()).action, "completed");
     });
   },
 });

@@ -2,7 +2,7 @@ import {encryptMailBody} from './mailCrypto';
 import type {MailCryptoRequest, MailCryptoResult} from './mailCryptoTypes';
 import {parseEbpPayloadInput} from '../../ebpCore';
 import {decryptMessage} from '../encryptDecrypt';
-import {listContacts, getDetailValue, loadContact} from '../contacts';
+import {listContacts, loadContact} from '../contacts';
 import {loadIdentityForUse} from '../storage';
 import {getMailIncludePublicKeys, getServerUrl} from '../settings';
 import {resolveSelectedAccount} from './accountStore';
@@ -15,8 +15,8 @@ import {
 } from './mime';
 import {sendMimeMessage} from './smtp';
 import {
-  getDetailMeta,
-  matchFromToIdentity,
+  resolveSignerEmailClaim,
+  type AuthenticityContact,
   type MailAuthenticitySummary,
   type MailVerifyStatus,
 } from './mailAuthenticity';
@@ -269,40 +269,11 @@ export async function decryptMailBody(params: {
   ) as MailVerifyStatus;
 
   const messageFrom = detail.from ?? '';
-  let signerEmail: string | null = null;
-  let opaqueEmailMatched = false;
-  let matchedEmailPath: 'email' | 'opaque::email' | null = null;
-  let signerEmailVerified: boolean | null = null;
-  let signerMatchesSenderEmail: boolean | null = null;
+  let claim = result.contact ? resolveSignerEmailClaim(result.contact, messageFrom) : null;
   let serverIdentityMatch: boolean | null = null;
   let contactName: string | null = null;
 
   if (result.contact) {
-    const match = matchFromToIdentity(result.contact, messageFrom);
-    signerEmail = match.signerEmail;
-    opaqueEmailMatched = match.opaqueEmailMatched;
-    matchedEmailPath = match.matchedPath;
-    signerMatchesSenderEmail = match.matches;
-    if (match.matchedPath) {
-      const meta = getDetailMeta(result.contact.detailsMeta, match.matchedPath);
-      signerEmailVerified = meta ? meta.verified : false;
-    } else if (
-      getDetailValue(result.contact.details, 'email') ||
-      getDetailValue(result.contact.details, 'opaque::email')
-    ) {
-      // Has a claim but it did not match From
-      const emailMeta = getDetailMeta(result.contact.detailsMeta, 'email');
-      const opaqueMeta = getDetailMeta(
-        result.contact.detailsMeta,
-        'opaque::email',
-      );
-      if (emailMeta || opaqueMeta) {
-        signerEmailVerified = Boolean(
-          emailMeta?.verified || opaqueMeta?.verified,
-        );
-      }
-    }
-
     if (result.isKnownContact && result.signerFingerprint) {
       const contacts = await listContacts();
       const named = contacts.find(
@@ -320,25 +291,16 @@ export async function decryptMailBody(params: {
           )}`,
         );
         if (res.ok) {
-          const body = (await res.json()) as {
+          const body = (await res.json()) as AuthenticityContact & {
             fingerprint?: string;
             signingKey?: string;
             encryptionKey?: string;
-            detailsMeta?: Record<
-              string,
-              {verified: boolean; verifiedAt: number | null}
-            >;
           };
           serverIdentityMatch =
             body.fingerprint === result.contact.fingerprint &&
             body.signingKey === result.contact.signingKey &&
             body.encryptionKey === result.contact.encryptionKey;
-          if (body.detailsMeta && match.matchedPath) {
-            const serverMeta = body.detailsMeta[match.matchedPath];
-            if (serverMeta && typeof serverMeta.verified === 'boolean') {
-              signerEmailVerified = serverMeta.verified;
-            }
-          }
+          if (serverIdentityMatch) claim = resolveSignerEmailClaim(body, messageFrom);
         } else {
           serverIdentityMatch = false;
         }
@@ -355,11 +317,11 @@ export async function decryptMailBody(params: {
     signerFingerprint: result.signerFingerprint,
     contactName,
     isKnownContact: result.isKnownContact,
-    signerEmail,
-    opaqueEmailMatched,
-    matchedEmailPath,
-    signerEmailVerified,
-    signerMatchesSenderEmail,
+    signerEmail: claim?.signerEmail ?? null,
+    opaqueEmailMatched: claim?.opaqueEmailMatched ?? false,
+    matchedEmailPath: claim?.matchedEmailPath ?? null,
+    signerEmailVerified: claim?.signerEmailVerified ?? null,
+    signerMatchesSenderEmail: claim?.signerMatchesSenderEmail ?? null,
     serverIdentityMatch,
     messageFrom,
   };

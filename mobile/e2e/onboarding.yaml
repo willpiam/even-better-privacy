@@ -45,6 +45,10 @@ env:
     timeout: 15000
 - tapOn:
     id: "onboarding-address-next"
+- tapOn:
+    id: "onboarding-email-publication-plaintext"
+- tapOn:
+    id: "onboarding-publication-next"
 - extendedWaitUntil:
     visible:
       id: "onboarding-password"

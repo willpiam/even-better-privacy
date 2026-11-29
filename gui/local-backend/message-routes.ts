@@ -679,6 +679,8 @@ export async function handleMessageRoutes(
               ]) ?? { variant: "ml_kem1024" },
             details: data.details ?? {},
             detailsMeta: data.detailsMeta ?? {},
+            revoked: data.revoked === true,
+            revokedDetails: data.revokedDetails ?? [],
           };
         } catch {
           return null;
@@ -844,7 +846,7 @@ export async function handleMessageRoutes(
             if (serverIdentityMatch) {
               signer.claimSource = serverIdentity;
             }
-            if (serverIdentity.details) {
+            if (serverIdentityMatch && serverIdentity.details) {
               const serverEmail = getIdentityDetailValue(
                 serverIdentity.details,
                 "email",

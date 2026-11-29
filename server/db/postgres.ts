@@ -252,6 +252,7 @@ export class PostgresDatabaseAdapter extends DatabaseAdapter {
     );
 
     await this.execute("CREATE INDEX IF NOT EXISTS verified_email_lookup ON details(LOWER(TRIM(detail))) WHERE path = 'email' AND verified_at IS NOT NULL AND revoked_at IS NULL");
+    await this.execute("CREATE INDEX IF NOT EXISTS opaque_email_lookup ON details(detail) WHERE path = 'opaque::email' AND revoked_at IS NULL");
 
     await this.execute(`
       CREATE TABLE IF NOT EXISTS revocations (

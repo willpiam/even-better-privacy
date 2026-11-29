@@ -4,6 +4,7 @@ import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {MailStackParamList} from '../../navigation/AppNavigator';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
+import EmailVerificationBadge from '../../components/EmailVerificationBadge';
 import SectionTitle from '../../components/SectionTitle';
 import {colors, spacing, typography} from '../../theme/tokens';
 
@@ -77,7 +78,10 @@ export default function MailSenderAuthenticityScreen({
       <SectionTitle>Email claims</SectionTitle>
       <Card padded>
         <Row label="Message From" value={s.messageFrom || '(missing)'} />
+        {s.messageFrom && !(s.verified === true && s.signerMatchesSenderEmail === true && s.signerEmailVerified === true)
+          ? <EmailVerificationBadge verified={false} /> : null}
         <Row label="Published email" value={s.signerEmail ?? '(none)'} />
+        {s.signerEmail && s.signerEmailVerified !== true ? <EmailVerificationBadge verified={false} /> : null}
         <Row label="Matched path" value={s.matchedEmailPath ?? '(none)'} />
         <Row
           label="Opaque email match"

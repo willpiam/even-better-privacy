@@ -1,5 +1,6 @@
 import type { ExternalIdentity } from "../core/ExternalIdentity.ts";
 import { externalIdentityFromEmbeddedRecord } from "../core/EmbeddedIdentity.ts";
+import { withoutEmailVerification } from "./EmailDetails.ts";
 export { externalIdentityFromEmbeddedRecord } from "../core/EmbeddedIdentity.ts";
 
 export type ResolveSenderIdentityParams = {
@@ -25,12 +26,13 @@ export async function tryResolveSenderIdentity(
   const senderHint = params.senderHint?.trim();
   const senderFp = params.senderFingerprint?.trim();
   const fetchFromServer = params.fetchFromServer;
-  const embedded = params.embeddedIdentity
+  const embeddedRecord = params.embeddedIdentity
     ? externalIdentityFromEmbeddedRecord(
       params.embeddedIdentity,
       senderFp || undefined,
     )
     : null;
+  const embedded = embeddedRecord && withoutEmailVerification(embeddedRecord);
 
   if (senderHint) {
     try {

@@ -1,8 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import RecipientResolveModal from './RecipientResolveModal';
+import EmailVerificationBadge from './EmailVerificationBadge';
+import {hasVerifiedEmail} from '../../../common/EmailDetails';
 import {
   findContactsByEmail,
+  loadContact,
   resolveVerifiedRecipient,
 } from '../services/contacts';
 import {
@@ -37,6 +40,16 @@ export default function RecipientChipsField({
 
   useEffect(() => {
     for (const chip of chips) {
+      if (chip.state === 'encrypted' && chip.contact && chip.emailVerified === undefined && !inFlight.current.has(chip.id)) {
+        const {id, email, contact} = chip;
+        inFlight.current.add(id);
+        void loadContact(contact).then(identity => hasVerifiedEmail(identity, email), () => false).then(emailVerified => {
+          inFlight.current.delete(id);
+          onChange(prev => prev.map(item => item.id === id && item.contact === contact && item.emailVerified === undefined
+            ? {...item, emailVerified}
+            : item));
+        });
+      }
       if (chip.state !== 'resolving' || inFlight.current.has(chip.id)) {
         continue;
       }
@@ -105,7 +118,7 @@ export default function RecipientChipsField({
             <Pressable
               onPress={() => onChipPress(chip)}
               accessibilityRole="button"
-              accessibilityLabel={`Recipient ${chip.email}, ${STATE_LABEL[chip.state]}`}
+              accessibilityLabel={`Recipient ${chip.email}, ${STATE_LABEL[chip.state]}${chip.state === 'encrypted' && !chip.emailVerified ? ', unverified email' : ''}`}
               style={styles.chipLabelWrap}>
               <Text
                 style={[styles.chipText, chipTextStyles[chip.state]]}
@@ -114,6 +127,7 @@ export default function RecipientChipsField({
                   ? `🔒 ${chip.contact} <${chip.email}>`
                   : chip.email}
               </Text>
+              {chip.state === 'encrypted' && !chip.emailVerified ? <EmailVerificationBadge verified={false} /> : null}
               <Text style={[styles.chipState, chipTextStyles[chip.state]]}>
                 {STATE_LABEL[chip.state]}
               </Text>
@@ -169,11 +183,12 @@ export default function RecipientChipsField({
         }
         preferredContacts={resolving?.preferredContacts}
         onCancel={() => setResolveId(null)}
-        onSelectContact={name => {
+        onSelectContact={(name, emailVerified) => {
           if (resolveId) {
             updateChip(resolveId, {
               state: 'encrypted',
               contact: name,
+              emailVerified,
               note: undefined,
             });
           }
@@ -184,6 +199,7 @@ export default function RecipientChipsField({
             updateChip(resolveId, {
               state: 'plaintext',
               contact: undefined,
+              emailVerified: undefined,
               note: undefined,
             });
           }

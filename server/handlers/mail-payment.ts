@@ -124,12 +124,13 @@ export async function handlePaymentCreate(
   }
   const parsed = await readJsonBody<Record<string, unknown>>(req);
   if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
-  const { fingerprint, username, network, asset, proof } = parsed.data;
+  const { fingerprint, username, network, asset, proof, emailPublication } = parsed.data;
   if (
     typeof fingerprint !== "string" || fingerprint.length > 128 ||
     typeof username !== "string" || typeof network !== "string" ||
     typeof asset !== "string" ||
-    typeof proof !== "string" || proof.length > 100_000
+    typeof proof !== "string" || proof.length > 100_000 ||
+    (emailPublication !== undefined && emailPublication !== "plaintext" && emailPublication !== "opaque")
   ) return json({ error: "invalid payment request" }, 400);
   const deferred = network === "" && asset === "";
   if (!deferred && !TEST_PAYMENT_NETWORKS.has(network)) {
@@ -156,8 +157,11 @@ export async function handlePaymentCreate(
   ) {
     return json({ error: "identity cannot register a mailbox" }, 400);
   }
-  const existingEmail = await getDetailRecord(db, fingerprint, "email");
-  if (existingEmail && existingEmail.revoked_at === null) {
+  const hasConflictingEmail = async (database: DatabaseAdapter) =>
+    (await getDetailRecord(database, fingerprint, "email"))?.revoked_at === null ||
+    (emailPublication === "opaque" &&
+      (await getDetailRecord(database, fingerprint, "opaque::email"))?.revoked_at === null);
+  if (await hasConflictingEmail(db)) {
     return json({ error: "this identity already has an email detail" }, 409);
   }
   if (await isMailboxUsernameTaken(db, check.username, mail.domain)) {
@@ -199,6 +203,7 @@ export async function handlePaymentCreate(
   const orderId = crypto.randomUUID();
   const reserved = await db.writeTransaction(async (tx) => {
     if (await getMailboxByFingerprint(tx, fingerprint) ||
+      await hasConflictingEmail(tx) ||
       await isMailboxUsernameTaken(tx, check.username, mail.domain)) return false;
     if (!(await consumeNonce(tx, fingerprint, proofResult.record.nonce)).ok) return false;
     return await reservePaymentOrder(tx, {

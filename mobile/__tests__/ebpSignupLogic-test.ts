@@ -133,6 +133,7 @@ describe('ebpSignupLogic', () => {
     expect(wizardSteps(false)).toEqual([
       'welcome',
       'address',
+      'publication',
       'password',
       'phrase',
       'confirm',
@@ -142,6 +143,7 @@ describe('ebpSignupLogic', () => {
     expect(wizardSteps(true)).toEqual([
       'welcome',
       'address',
+      'publication',
       'unlock',
       'create',
       'done',

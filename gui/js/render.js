@@ -1,5 +1,6 @@
 import { clearMailCache } from "./mail-cache.js";
-import { state, getDetailValue, getDetailMeta, isOpaqueDetailPath, formatOpaqueHash, DEFAULT_SERVER_URL, LOCAL_BACKEND_ORIGIN, STARTUP_RETRY_ATTEMPTS, STARTUP_RETRY_DELAY_MS } from "./state.js";
+import { state, getDetailValue, isOpaqueDetailPath, formatOpaqueHash, DEFAULT_SERVER_URL, LOCAL_BACKEND_ORIGIN, STARTUP_RETRY_ATTEMPTS, STARTUP_RETRY_DELAY_MS } from "./state.js";
+import { emailDetailVerified, emailVerificationBadge, hasVerifiedEmail, isEmailDetailPath, opaqueEmailSearchHash, renderEmailPreviews } from "./email-details.js";
 import { api, sleep, setStatus, setButtonLoading, escapeHtml } from "./ui.js";
 import { showConfirmModal, requestTextInput } from "./modals.js";
 import { refreshUnlockStatus, withIdentity } from "./unlock.js";
@@ -92,7 +93,7 @@ export async function loadServerDetailsForCurrentIdentity(fingerprint) {
           path,
           detail: Array.isArray(val) ? val[0] : val
         }));
-        state.serverDetailsMeta = data.detailsMeta || {};
+        state.serverDetailsMeta = data.revoked ? {} : data.detailsMeta || {};
       } else {
         state.serverDetails = [];
         state.serverDetailsMeta = {};
@@ -132,13 +133,11 @@ export function renderIdentityDetails() {
     const serverDetail = state.serverDetails.find(d => d.path === item.path);
     const isOnServer = serverDetail && serverDetail.detail === item.detail;
     const isLocalOnly = !isOnServer;
-    const isEmailDetail = item.path === "email" || item.path === "opaque::email";
-    const emailMeta = isEmailDetail && isOnServer
+    const isEmailDetail = isEmailDetailPath(item.path);
+    const emailMeta = isEmailDetail && isOnServer && !state.isRevoked && !state.revokedDetails?.includes(item.path)
       ? (state.serverDetailsMeta?.[item.path] || null)
       : null;
-    const emailMarker = emailMeta?.verified
-      ? '<span class="email-verified" title="Email verified">●</span>'
-      : "";
+    const emailMarker = isEmailDetail ? emailVerificationBadge(emailMeta?.verified === true) : "";
     const emailAction = isEmailDetail && isOnServer && !emailMeta?.verified
       ? `<button class="btn-verify-email secondary" data-email="${escapeHtml(isOpaque ? "" : item.detail)}" data-path="${escapeHtml(item.path)}">Send verification link</button>`
       : "";
@@ -364,16 +363,10 @@ export function renderContacts() {
     li.className = "contact-item clickable";
     
     const detailName = getDetailValue(c.details, "name");
-    const detailEmail = getDetailValue(c.details, "email");
-    const emailMeta = getDetailMeta(c.detailsMeta, "email");
-    const emailVerified = emailMeta?.verified === true;
-    const emailTagClass = emailVerified ? "email-verified-tag" : "email-unverified-tag";
-    const emailTagTitle = emailVerified ? "Email verified" : "Email not verified";
+    const emails = renderEmailPreviews(c);
     const isRevoked = !!c.revoked;
     
     const alias = c.localAlias || '';
-    const displayEmail = detailEmail || c.localEmail || '';
-    const isLocalEmail = !detailEmail && !!c.localEmail;
 
     li.innerHTML = `
       <span class="avatar" aria-hidden="true">${escapeHtml(initials(alias || detailName || c.name))}</span>
@@ -384,13 +377,10 @@ export function renderContacts() {
           ${isRevoked ? '<span class="revoked-badge">Revoked</span>' : ''}
           <span class="muted">(${escapeHtml(c.signingKeyType)}/${escapeHtml(c.encryptionKeyType)})</span>
         </div>
-        ${detailName || displayEmail ? `
+        ${detailName || emails ? `
           <div class="contact-details-preview">
             ${detailName ? `<span class="detail-tag">${escapeHtml(detailName)}</span>` : ''}
-            ${displayEmail ? (isLocalEmail
-              ? `<span class="detail-tag" title="Local email">${escapeHtml(displayEmail)}</span>`
-              : `<span class="detail-tag ${emailTagClass}" title="${emailTagTitle}">${escapeHtml(displayEmail)}</span>`
-            ) : ''}
+            ${emails}
           </div>
         ` : ''}
         <div class="fingerprint">${escapeHtml(c.fingerprint)}</div>
@@ -416,11 +406,6 @@ export function renderContacts() {
 
 export async function showContactDetails(contact) {
   let detailsHtml = '<div class="contact-detail-list">';
-  const emailMeta = getDetailMeta(contact.detailsMeta, "email");
-  const emailVerified = emailMeta?.verified === true;
-  const emailDot = emailVerified
-    ? '<span class="email-status-dot email-verified" title="Email verified">●</span>'
-    : '<span class="email-status-dot email-unverified" title="Email not verified">●</span>';
   
   if (contact.details && Object.keys(contact.details).length > 0) {
     const details = typeof contact.details === 'object' && !Array.isArray(contact.details)
@@ -428,8 +413,9 @@ export async function showContactDetails(contact) {
       : contact.details;
     
     for (const d of details) {
-      const isEmail = d.path === "email";
+      const isEmail = isEmailDetailPath(d.path);
       const isOpaque = isOpaqueDetailPath(d.path);
+      const verification = isEmail ? emailVerificationBadge(emailDetailVerified(contact, d.path)) : "";
       const resolvedOpaqueValue = isOpaque
         ? contact.resolvedOpaqueDetails?.[d.path] ?? null
         : null;
@@ -438,16 +424,14 @@ export async function showContactDetails(contact) {
           <span class="detail-value" title="${escapeHtml(d.detail)}">${escapeHtml(formatOpaqueHash(d.detail))}</span>
           <span class="muted small">hash</span>
           ${resolvedOpaqueValue
-            ? `<span class="detail-tag" title="Resolved opaque value">${escapeHtml(resolvedOpaqueValue)} ✓</span>`
+            ? `<span class="detail-tag" title="Resolved opaque value">${escapeHtml(resolvedOpaqueValue)}</span>`
             : `<button class="secondary btn-opaque-check" data-fingerprint="${escapeHtml(contact.fingerprint)}" data-path="${escapeHtml(d.path)}">Check</button>`}
         `
-        : isEmail
-          ? `<span class="detail-value email-detail-value" title="${escapeHtml(d.detail)}">${escapeHtml(d.detail)}${emailDot}</span>`
-          : `<span class="detail-value" title="${escapeHtml(d.detail)}">${escapeHtml(d.detail)}</span>`;
+        : `<span class="detail-value" title="${escapeHtml(d.detail)}">${escapeHtml(d.detail)}</span>`;
       detailsHtml += `
         <div class="detail-row">
           <strong>${escapeHtml(d.path)}:</strong>
-          ${valueHtml}
+          ${valueHtml} ${verification}
         </div>
       `;
     }
@@ -476,6 +460,18 @@ export async function showContactDetails(contact) {
   const descInput = document.getElementById("contact-local-description");
   aliasInput.value = contact.localAlias || '';
   localEmailInput.value = contact.localEmail || '';
+  const localEmailWarning = document.getElementById("contact-local-email-warning");
+  const updateLocalEmailWarning = async () => {
+    const email = localEmailInput.value.trim();
+    localEmailWarning.hidden = !email || hasVerifiedEmail(contact, email);
+    if (localEmailWarning.hidden) return;
+    const hash = await opaqueEmailSearchHash(email).catch(() => null);
+    if (localEmailInput.value.trim() === email && localEmailInput.oninput === updateLocalEmailWarning) {
+      localEmailWarning.hidden = hasVerifiedEmail(contact, email, hash);
+    }
+  };
+  localEmailInput.oninput = updateLocalEmailWarning;
+  void updateLocalEmailWarning();
   descInput.value = contact.localDescription || '';
   const savedIndicator = document.getElementById("contact-local-notes-saved");
   savedIndicator.classList.remove("visible");
@@ -621,14 +617,14 @@ export function renderServerIdentities() {
       
       const isAlreadyContact = state.contacts.some(c => c.fingerprint === entry.fingerprint);
       const detailName = getDetailValue(entry.details, "name");
-      const detailEmail = getDetailValue(entry.details, "email");
+      const emails = renderEmailPreviews(entry);
       
       li.innerHTML = `
         <div class="server-identity-info">
-          ${detailName || detailEmail ? `
+          ${detailName || emails ? `
             <div class="server-identity-details-preview">
               ${detailName ? `<span class="detail-tag">👤 ${escapeHtml(detailName)}</span>` : ''}
-              ${detailEmail ? `<span class="detail-tag">✉️ ${escapeHtml(detailEmail)}</span>` : ''}
+              ${emails}
             </div>
           ` : ''}
           <div class="fingerprint">${escapeHtml(entry.fingerprint)}</div>

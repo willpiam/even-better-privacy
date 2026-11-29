@@ -30,6 +30,7 @@ import StatusBanner from '../../components/StatusBanner';
 import Card from '../../components/Card';
 import BusyOverlay from '../../components/BusyOverlay';
 import AuthenticityBadge from '../../components/AuthenticityBadge';
+import EmailVerificationBadge from '../../components/EmailVerificationBadge';
 import {useIdentityUnlock} from '../../hooks/useIdentityUnlock';
 import InlineBusy from '../../components/InlineBusy';
 import {
@@ -259,6 +260,8 @@ export default function MailMessageScreen({
               <Text style={styles.metadata} selectable>
                 {from}
               </Text>
+              {from && !(authenticity?.verified === true && authenticity.signerMatchesSenderEmail === true &&
+                authenticity.signerEmailVerified === true) ? <EmailVerificationBadge verified={false} /> : null}
               {to ? (
                 <Text style={styles.metadata} selectable>
                   To: {to}

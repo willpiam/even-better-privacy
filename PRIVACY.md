@@ -4,7 +4,7 @@ Starling Kestrel Laboratories Inc. operates Even Better Privacy (EBP). The [publ
 
 ## Identities and verification
 
-The key service stores public keys, identity fingerprints, signatures, and profile details you submit for publication. Managed mailbox signup publishes the identity and links its verified email address to the public key. Other users can look up published details. Email verification processes the address and a confirmation token to prove ownership. In the Android app, private identity keys and cryptographic passwords stay on your device. Signing, encryption, and decryption take place on your device.
+The key service stores public keys, identity fingerprints, signatures, and profile details you submit for publication. Managed mailbox signup links either the verified email address or its hash to the public key, according to your publication choice. Other users can search for a plaintext address by username and for an opaque address by entering the full address. Email verification processes the address and a confirmation token to prove ownership. In the Android app, private identity keys and cryptographic passwords stay on your device. Signing, encryption, and decryption take place on your device.
 
 ## Hosted mailboxes
 

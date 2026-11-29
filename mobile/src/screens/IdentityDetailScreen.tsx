@@ -14,6 +14,7 @@ import ListRow from '../components/ListRow';
 import SectionTitle from '../components/SectionTitle';
 import StatusBanner from '../components/StatusBanner';
 import AppButton from '../components/AppButton';
+import EmailVerificationBadge from '../components/EmailVerificationBadge';
 import IdentityPublicationStatus from '../components/IdentityPublicationStatus';
 import {colors, typography} from '../theme/tokens';
 
@@ -102,43 +103,44 @@ export default function IdentityDetailScreen({route, navigation}: Props) {
         </ListSection>
       ) : null}
       {emails.length > 0 ? <SectionTitle>Email</SectionTitle> : null}
-      {emails.map(email => (
-        <Card key={email.path} padded style={styles.emailCard}>
-          <Text style={styles.email} selectable>
-            {email.path === 'opaque::email'
-              ? 'Private email (hashed)'
-              : email.detail}
-          </Text>
-          {isEmailVerified(email, publication) ? (
-            <Text
-              style={styles.success}
-              testID={`identity-email-verified-${email.path}`}>
-              ✓ Email verified
+      {emails.map(email => {
+        const verified = !locallyRevoked && isEmailVerified(email, publication);
+        return (
+          <Card key={email.path} padded style={styles.emailCard}>
+            <Text style={styles.email} selectable>
+              {email.path === 'opaque::email'
+                ? 'Private email (hashed)'
+                : email.detail}
             </Text>
-          ) : publication.state === 'published' ? (
-            <AppButton
-              title={
-                isDetailPublished(email, publication)
-                  ? 'Verify email'
-                  : 'Manage email'
-              }
-              testID={`identity-open-verify-${email.path}`}
-              variant="secondary"
-              onPress={() => navigation.navigate('IdentityDetails', params)}
+            <EmailVerificationBadge
+              verified={verified}
+              testID={`identity-email-${verified ? 'verified' : 'unverified'}-${email.path}`}
             />
-          ) : (
-            <Text style={styles.hint}>
-              {publication.state === 'unpublished'
-                ? 'Publish this identity to verify its email.'
-                : publication.state === 'revoked'
-                ? 'This identity has been revoked.'
-                : publication.state === 'checking'
-                ? 'Checking email verification…'
-                : 'Email verification status unavailable.'}
-            </Text>
-          )}
-        </Card>
-      ))}
+            {verified || locallyRevoked ? null : publication.state === 'published' ? (
+              <AppButton
+                title={
+                  isDetailPublished(email, publication)
+                    ? 'Verify email'
+                    : 'Manage email'
+                }
+                testID={`identity-open-verify-${email.path}`}
+                variant="secondary"
+                onPress={() => navigation.navigate('IdentityDetails', params)}
+              />
+            ) : (
+              <Text style={styles.hint}>
+                {publication.state === 'unpublished'
+                  ? 'Publish this identity to verify its email.'
+                  : publication.state === 'revoked'
+                  ? 'This identity has been revoked.'
+                  : publication.state === 'checking'
+                  ? 'Checking email verification…'
+                  : 'Email verification status unavailable.'}
+              </Text>
+            )}
+          </Card>
+        );
+      })}
       <SectionTitle>Manage identity</SectionTitle>
       <ListSection>
         <ListRow
@@ -190,5 +192,4 @@ const styles = StyleSheet.create({
   hint: {fontSize: 13, color: colors.muted, lineHeight: 18},
   emailCard: {gap: 8},
   email: {fontSize: typography.body, color: colors.text},
-  success: {color: colors.success, fontSize: 13, fontWeight: '600'},
 });

@@ -1,4 +1,5 @@
 import {lookupVerifiedEmail} from "../../common/VerifiedEmailLookup.ts";
+import { setIdentitySearchQuery } from "../../common/EmailDetails.ts";
 import type { ExternalIdentity } from "../../core/Identity.ts";
 import { apiUrl, type CLIContext } from "../../cli/utils.ts";
 import {
@@ -63,7 +64,7 @@ async function fetchSearchPage(
   limit: number,
 ): Promise<VerifiedEmailPage> {
   const url = new URL(apiUrl(server, "/api/v1/identities/search"));
-  url.searchParams.set("query", email.trim().toLowerCase());
+  setIdentitySearchQuery(url.searchParams, email.trim());
   url.searchParams.set("page", String(page));
   url.searchParams.set("limit", String(limit));
   const res = await fetch(url);

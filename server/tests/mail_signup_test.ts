@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.6";
 import { createIdentityPayload, createSignedProof } from "./helpers.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { publishedMailboxDetail, type EmailPublication } from "../../common/EmailDetails.ts";
 import {
   buildMailDeleteDetail,
   buildMailPasswordResetDetail,
@@ -149,15 +150,17 @@ async function signup(
   nonce = 0,
   headers: Record<string, string> = {},
   resetLimit = true,
+  emailPublication?: EmailPublication,
 ): Promise<Response> {
   const primaryDomain = Deno.env.get("MAIL_DOMAIN");
   const domain = primaryDomain === "pqpost.com" && headers["x-ebp-mail-mode"] === "test"
     ? "test.pqpost.com"
     : primaryDomain;
+  const { path, detail } = publishedMailboxDetail(`${username.trim().toLowerCase()}@${domain}`, emailPublication ?? "plaintext");
   const { proof } = createSignedProof(identity.signingKey, {
     nonce,
-    path: "email",
-    detail: `${username.trim().toLowerCase()}@${domain}`,
+    path,
+    detail,
     timestamp: Date.now(),
   });
   return await post(mod, "/api/v1/mail/signup", {
@@ -165,6 +168,7 @@ async function signup(
     username,
     mailPassword: MAIL_PASSWORD,
     detailProof: proof,
+    emailPublication,
   }, headers, resetLimit);
 }
 
@@ -230,12 +234,12 @@ Deno.test("signup provisions mailbox, stores verified email detail", async () =>
 Deno.test("a configured production domain ID still provisions the exact test mailbox", async () => {
   await withServer(async (mod, stalwart) => {
     const username = "longfreename";
-    for (const [domain, domainId, headers] of [
-      ["pqpost.com", "d1", {}],
-      ["test.pqpost.com", "d2", { "x-ebp-mail-mode": "test" }],
+    for (const [domain, domainId, headers, publication] of [
+      ["pqpost.com", "d1", {}, "plaintext"],
+      ["test.pqpost.com", "d2", { "x-ebp-mail-mode": "test" }, "opaque"],
     ] as const) {
       const identity = await registerIdentity(mod);
-      const response = await signup(mod, identity, username, 0, headers);
+      const response = await signup(mod, identity, username, 0, headers, true, publication);
       const result = await response.json();
       assertEquals(response.status, 200, JSON.stringify(result));
       assertEquals(result.email, `${username}@${domain}`);
@@ -244,8 +248,10 @@ Deno.test("a configured production domain ID still provisions the exact test mai
       );
       assertEquals(account?.name, username);
       const record = await (await get(mod, `/api/v1/identity/${identity.fingerprint}`)).json();
-      assertEquals(record.details.email[0], result.email);
-      assertEquals(record.detailsMeta.email.verified, true);
+      const { path, detail } = publishedMailboxDetail(result.email, publication);
+      assertEquals(Object.keys(record.details), [path]);
+      assertEquals(record.details[path][0], detail);
+      assertEquals(record.detailsMeta[path].verified, true);
     }
   }, { domain: "pqpost.com", domainId: "d1" });
 });
@@ -496,6 +502,43 @@ function deleteProof(
     timestamp,
   }).proof;
 }
+
+Deno.test("opaque mailbox can be restored by its owner and is revoked on deletion", async () => {
+  await withServer(async (mod) => {
+    const identity = await registerIdentity(mod);
+    const username = "opaqueuser";
+    const email = `${username}@${DOMAIN}`;
+    const created = await signup(mod, identity, username, 0, {}, true, "opaque");
+    assertEquals(created.status, 200);
+    await created.body?.cancel();
+
+    const reset = await post(mod, "/api/v1/mail/reset-password", {
+      fingerprint: identity.fingerprint,
+      mailboxDomain: DOMAIN,
+      mailPassword: MAIL_PASSWORD,
+      proof: createSignedProof(identity.signingKey, {
+        nonce: 1,
+        path: MAIL_PASSWORD_RESET_PATH,
+        detail: buildMailPasswordResetDetail(`@${DOMAIN}`, sha256Hex(MAIL_PASSWORD)),
+        timestamp: Date.now(),
+      }).proof,
+    });
+    assertEquals(reset.status, 200);
+    assertEquals((await reset.json()).email, email);
+
+    const removed = await post(mod, "/api/v1/mail/delete", {
+      fingerprint: identity.fingerprint,
+      email,
+      proof: deleteProof(identity, email),
+    });
+    assertEquals(removed.status, 200);
+    await removed.body?.cancel();
+    const record = await (await get(mod, `/api/v1/identity/${identity.fingerprint}`)).json();
+    assertEquals(record.revokedDetails, ["opaque::email"]);
+    assertEquals(record.detailsMeta["opaque::email"].verified, false);
+    assertEquals(record.details.email, undefined);
+  });
+});
 
 Deno.test("delete destroys the mailbox, revokes the email detail, and retires the name", async () => {
   await withServer(async (mod, stalwart) => {

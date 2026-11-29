@@ -1,6 +1,8 @@
 import { type ExternalIdentity } from "../../core/Identity.ts";
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { validOpaqueResolutions } from "../../common/Contacts.ts";
+import { withoutEmailVerification } from "../../common/EmailDetails.ts";
 import { ensurePrivateDir, getContext } from "../../cli/utils.ts";
 import { HttpError, json, readJson, STATUS } from "./http.ts";
 import { deleteContact, findContactRecord, listContacts, saveExternalContact, updateContactRecord } from "./contacts.ts";
@@ -21,7 +23,9 @@ export async function handleContactsRoutes(
         encryptionKeyType: contact.encryptionKeyType,
         details: contact.details ?? {},
         detailsMeta: contact.detailsMeta ?? {},
-        resolvedOpaqueDetails: contact.resolvedOpaqueDetails ?? {},
+        resolvedOpaqueDetails: validOpaqueResolutions(contact),
+        revoked: contact.revoked === true,
+        revokedDetails: contact.revokedDetails ?? [],
         localAlias: (contact as Record<string, unknown>).localAlias as
           | string
           | undefined,
@@ -60,7 +64,7 @@ export async function handleContactsRoutes(
     }
 
     const ctx = await getContext(home);
-    const {name: contactName} = await saveExternalContact(ctx, contact, name);
+    const {name: contactName} = await saveExternalContact(ctx, withoutEmailVerification(contact), name);
 
     return json({
       ok: true,

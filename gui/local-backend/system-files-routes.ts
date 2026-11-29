@@ -1,4 +1,5 @@
 import { apiUrl, ensureDir, getContext } from "../../cli/utils.ts";
+import { setIdentitySearchQuery } from "../../common/EmailDetails.ts";
 import {
   HttpError,
   json,
@@ -25,7 +26,7 @@ export async function handleSystemFilesRoutes(
     const serverUrl = new URL(apiUrl(server, path));
     serverUrl.searchParams.set("view", "summary");
     if (page) serverUrl.searchParams.set("page", page);
-    if (query) serverUrl.searchParams.set("query", query);
+    if (query) setIdentitySearchQuery(serverUrl.searchParams, query);
 
     const res = await fetch(serverUrl.toString());
     let bodyJson: unknown = {};
@@ -76,6 +77,9 @@ export async function handleSystemFilesRoutes(
           encryptionKeyType,
           createdAt,
           details,
+          detailsMeta: obj.detailsMeta,
+          revoked: obj.revoked === true,
+          revokedDetails: obj.revokedDetails,
         };
       })
       .filter((v): v is NonNullable<typeof v> => !!v);
