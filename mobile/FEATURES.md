@@ -129,9 +129,9 @@ Jobs and recoverable drafts are memory-only and do not survive app termination.
 
 Mail signing/encryption runs in a fresh local WebView runtime outside Hermes,
 with network access blocked by CSP and no persistent storage. The runtime is
-removed after each job. Rebuild its checked-in bundle with
-`npm run build:mail-crypto` after changing the crypto core; normal start, Android,
-iOS and Android release scripts do this automatically. Verify it with
+removed after each job. `npm run build:mail-crypto` generates that script,
+and the output is not committed. Start, Android, iOS, and Android release
+scripts generate it automatically. Verify a local copy with
 `npm run check:mail-crypto` and `npm run test:mail-crypto` (desktop Chromium;
 set `CHROMIUM_PATH` when needed).
 
