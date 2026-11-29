@@ -4,7 +4,7 @@ Starling Kestrel Laboratories Inc. operates Even Better Privacy (EBP). The [publ
 
 ## Identities and verification
 
-The key service stores public keys, identity fingerprints, signatures, and profile details you submit for publication. Managed mailbox signup links either the verified email address or its hash to the public key, according to your publication choice. Other users can search for a plaintext address by username and for an opaque address by entering the full address. Email verification processes the address and a confirmation token to prove ownership. In the Android app, private identity keys and cryptographic passwords stay on your device. Signing, encryption, and decryption take place on your device.
+The key service stores public keys, identity fingerprints, signatures, and profile details you submit for publication. Hosted mailbox signup links the address to your public key so others can find the key to encrypt mail to you. A plaintext listing publishes the address itself and can be found by username or full address. An opaque listing publishes a hash. Someone who knows or guesses the full address can still find the key. Email verification processes the address and a confirmation token to prove ownership. In the Android app, private identity keys and cryptographic passwords stay on your device. Signing, encryption, and decryption take place on your device.
 
 ## Hosted mailboxes
 
@@ -20,12 +20,16 @@ The key service logs request time, path, response status, and IP address for ope
 
 ## Sharing
 
-EBP does not sell user data. Recipients and mail providers receive data as part of delivery. Service providers process data to operate the key and mail infrastructure. EBP discloses information when required by law. Data you submit for publication and public blockchain records are visible to others.
+EBP does not sell user data. Recipients and their providers receive data as part of delivery. We use Cloudflare for the website, Render for the key service and its database, and Hetzner for mailbox hosting. Our providers may process data outside Canada, where local laws may allow authorities to access it. EBP discloses information when required by law. Data you submit for publication and public blockchain records are visible to others.
 
 ## Retention and deletion
 
 Hosted mail remains on the service while the mailbox exists. Deletion removes the active account, messages, folders, and attachments. Backup copies may remain until the backup that contains them expires. EBP retains the retired address and its identity link to prevent reassignment and impersonation. EBP may keep revocation proofs and related security records for replay prevention, and payment records to resolve transactions, prevent fraud, or meet legal obligations. Other recipients and providers control their own copies.
 
-Public identity data has no automatic expiry. Revocation removes affected details from active use. Locally saved credentials remain until the account is removed on the device. Use the [mailbox deletion page](https://pqpost.com/delete-mailbox.html) to request deletion of a hosted mailbox and associated data. For separately published identity data or privacy questions, email [postmaster@pqpost.com](mailto:postmaster@pqpost.com).
+Public identity data has no automatic expiry. Revocation removes affected details from active use. Locally saved credentials remain until the account is removed on the device. Use the [mailbox deletion page](https://pqpost.com/delete-mailbox.html) to request deletion of a hosted mailbox and associated data.
 
-Effective November 25, 2026.
+## Privacy requests and complaints
+
+Email [postmaster@pqpost.com](mailto:postmaster@pqpost.com) privately to ask about our privacy practices, request access to or correction of your personal information, request deletion, or raise a complaint. We may verify your identity before acting on a request. Keep passwords, recovery phrases, and private keys private.
+
+Effective November 28, 2026.
