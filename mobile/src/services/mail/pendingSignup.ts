@@ -11,6 +11,7 @@ export type PendingSignup = {
   orderId: string;
   testMode: boolean;
   emailPublication?: EmailPublication;
+  publicationNoticeVersion?: string;
 };
 
 function storageKey(signup: PendingSignup): string {
@@ -23,9 +24,9 @@ function completedKey(signup: PendingSignup): string {
 
 export async function savePendingSignup(signup: PendingSignup): Promise<void> {
   // Explicitly whitelist public metadata: never persist passwords or mnemonics.
-  const {server, domain, identityName, username, orderId, testMode, emailPublication} = signup;
+  const {server, domain, identityName, username, orderId, testMode, emailPublication, publicationNoticeVersion} = signup;
   await AsyncStorage.setItem(storageKey(signup), JSON.stringify({
-    server, domain, identityName, username, orderId, testMode, emailPublication,
+    server, domain, identityName, username, orderId, testMode, emailPublication, publicationNoticeVersion,
   }));
   await AsyncStorage.removeItem(completedKey(signup));
 }

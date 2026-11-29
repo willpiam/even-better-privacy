@@ -26,6 +26,8 @@ EBP does not sell user data. Recipients and their providers receive data as part
 
 Hosted mail remains on the service while the mailbox exists. Deletion removes the active account, messages, folders, and attachments. Backup copies may remain until the backup that contains them expires. EBP retains the retired address and its identity link to prevent reassignment and impersonation. EBP may keep revocation proofs and related security records for replay prevention, and payment records to resolve transactions, prevent fraud, or meet legal obligations. Other recipients and providers control their own copies.
 
+When signup asks you to consent to publication, the key service keeps the choice, notice version, and time it received the agreement with the mailbox record. Deleting the mailbox removes the active record.
+
 Public identity data has no automatic expiry. Revocation removes affected details from active use. Locally saved credentials remain until the account is removed on the device. Use the [mailbox deletion page](https://pqpost.com/delete-mailbox.html) to request deletion of a hosted mailbox and associated data.
 
 ## Privacy requests and complaints

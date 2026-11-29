@@ -113,6 +113,10 @@ try {
   await page.fill('#onboarding-username', 'alice');
   await expect(page.locator('#onboarding-address-next')).toBeEnabled();
   await page.click('#onboarding-address-next');
+  await expect(page.locator('#onboarding-publication-notice')).toContainText('can read it');
+  await expect(page.getByRole('link', {name: 'PQPost Privacy Policy'})).toHaveAttribute('href', 'https://pqpost.com/privacy');
+  const noticeVersion = await page.locator('#onboarding-publication-notice').getAttribute('data-version');
+  assert(noticeVersion);
   await choosePublication('opaque');
   await unlock();
   await expect(page.locator('#onboarding-checkout')).toBeVisible();
@@ -121,6 +125,7 @@ try {
   assert.equal(JSON.parse(checkpoint[0][1]).identityName, 'Personal');
   assert.equal(JSON.parse(checkpoint[0][1]).orderId, orderId);
   assert.equal(JSON.parse(checkpoint[0][1]).emailPublication, 'opaque');
+  assert.equal(JSON.parse(checkpoint[0][1]).publicationNoticeVersion, noticeVersion);
   assert.equal(JSON.stringify(checkpoint).includes('identity-secret'), false);
 
   // Leaving during payment and returning to the same order after a full reload.
@@ -142,8 +147,18 @@ try {
   // Payment on another device, a transient provisioning failure, then retry.
   status = 'confirmed';
   signupFails = true;
+  await page.evaluate((key) => {
+    const old = JSON.parse(localStorage.getItem(key));
+    delete old.publicationNoticeVersion;
+    localStorage.setItem(key, JSON.stringify(old));
+  }, checkpoint[0][0]);
   await reload();
+  const publications = calls.filter(c => c.path === '/publish').length;
   await resume().click();
+  await expect(page.locator('#onboarding-publication-notice')).toBeVisible();
+  await expect(page.locator('[name="onboarding-email-publication"][value="opaque"]')).toBeChecked();
+  assert.equal(calls.filter(c => c.path === '/publish').length, publications);
+  await page.getByRole('button', {name: 'Agree to publication'}).click();
   await unlock();
   await expect(page.locator('#onboarding-create-error')).toContainText('Temporary mailbox failure');
   assert.equal((await saved()).length, 1);
@@ -153,6 +168,7 @@ try {
   assert.equal((await saved()).length, 0);
   assert.equal(calls.filter(c => c.path === '/mail/ebp-payment/order').length, 1);
   assert(calls.filter(c => c.path === '/mail/ebp-signup').every(c => c.body.emailPublication === 'opaque'));
+  assert(calls.filter(c => c.path === '/mail/ebp-signup').every(c => c.body.publicationNoticeVersion === noticeVersion));
 
   // Completion also removes the visible resume entry when setup is reopened.
   await page.click('#onboarding-open-inbox');

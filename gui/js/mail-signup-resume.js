@@ -8,9 +8,9 @@ export function signupStorageKey({server, domain, identityName, username}) {
 // Only public setup metadata belongs here. Passwords and recovery phrases
 // remain in memory; the encrypted identity is already saved before checkout.
 export function savePendingSignup(storage, signup) {
-  const {server, domain, identityName, username, orderId, emailPublication} = signup;
+  const {server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion} = signup;
   storage.setItem(signupStorageKey(signup), JSON.stringify({
-    server, domain, identityName, username, orderId, emailPublication,
+    server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion,
   }));
   storage.removeItem(COMPLETED_PREFIX + signupStorageKey(signup));
 }

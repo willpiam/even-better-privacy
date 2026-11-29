@@ -27,7 +27,7 @@ env:
 - tapOn:
     id: "mail-onboarding"
 - extendedWaitUntil:
-    visible: "Get a quantum-secure email address"
+    visible: "Get an EBP email address"
     timeout: 15000
 - extendedWaitUntil:
     visible:

@@ -70,7 +70,7 @@
         </div>
 
         <section class="onboarding-cta">
-          <h3>New here? Get a quantum-secure email address</h3>
+          <h3>New here? Get an EBP email address</h3>
           <p class="small muted" style="margin-bottom: 12px">
             One short wizard creates your keys, a recovery phrase, and a
             ready-to-use email address.
@@ -2410,10 +2410,10 @@
         </div>
 
         <div class="onboarding-step active" data-step="welcome">
-          <h3 id="onboarding-title">Get a quantum-secure email address</h3>
+          <h3 id="onboarding-title">Get an EBP email address</h3>
           <p>
-            In about a minute you'll have a new email address and a set of
-            post-quantum keys that sign and encrypt your mail end to end.
+            Create a hosted mailbox and a set of post-quantum keys you can use
+            to sign and encrypt email end to end.
           </p>
           <div class="input-warning" id="onboarding-unavailable"></div>
           <div id="onboarding-pending" class="stack" hidden></div>
@@ -2458,6 +2458,10 @@
 
         <div class="onboarding-step" data-step="publication">
           <h3 id="onboarding-publication-title" tabindex="-1">How should people find you?</h3>
+          <p class="small muted" id="onboarding-publication-notice" data-version="1">
+            EBP publishes your public key so others can encrypt email to you. Choose how your address is linked to that key.
+            Your mail provider stores ordinary email and can read it.
+          </p>
           <fieldset class="onboarding-publication" aria-labelledby="onboarding-publication-title">
             <label>
               <input type="radio" name="onboarding-email-publication" value="plaintext" />
@@ -2468,9 +2472,12 @@
               <span><strong>Opaque</strong><span>Publish a hash of your address. To find you by email, people need to enter or guess your exact full address.</span></span>
             </label>
           </fieldset>
+          <p class="small" id="onboarding-privacy-policy" hidden>
+            <a href="https://pqpost.com/privacy" target="_blank" rel="noopener noreferrer">PQPost Privacy Policy</a>
+          </p>
           <div class="modal-actions">
             <button class="secondary" type="button" data-onboarding-back>Back</button>
-            <button type="button" id="onboarding-publication-next" disabled>Next</button>
+            <button type="button" id="onboarding-publication-next" disabled>Agree to publication</button>
           </div>
         </div>
 

@@ -3,6 +3,8 @@ import { sha256Hex } from "../core/MessageHash.ts";
 export const EMAIL_DETAIL_PATHS = ["email", "opaque::email"] as const;
 export type EmailDetailPath = (typeof EMAIL_DETAIL_PATHS)[number];
 export type EmailPublication = "plaintext" | "opaque";
+// Keep in sync with the version on the signup notice in gui/index.html.
+export const MAILBOX_PUBLICATION_NOTICE_VERSION = "1";
 
 export function isEmailDetailPath(path: string): path is EmailDetailPath {
   return path === "email" || path === "opaque::email";

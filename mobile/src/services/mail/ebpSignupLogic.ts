@@ -54,6 +54,7 @@ export function buildSignupRequest(params: {
   mailPassword: string;
   detailProof: string;
   emailPublication?: EmailPublication;
+  publicationNoticeVersion?: string;
 }): string {
   return JSON.stringify({
     fingerprint: params.fingerprint,
@@ -61,6 +62,7 @@ export function buildSignupRequest(params: {
     mailPassword: params.mailPassword,
     detailProof: params.detailProof,
     emailPublication: params.emailPublication,
+    publicationNoticeVersion: params.publicationNoticeVersion,
   });
 }
 

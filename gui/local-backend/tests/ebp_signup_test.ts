@@ -4,6 +4,7 @@ import { initSecurity, setCsrfTokenForTest } from "../security.ts";
 import { Identity } from "../../../core/Identity.ts";
 import { hexToString } from "../../../core/Hex.ts";
 import { sha256Hex } from "../../../core/MessageHash.ts";
+import { MAILBOX_PUBLICATION_NOTICE_VERSION } from "../../../common/EmailDetails.ts";
 
 const TEST_TOKEN = "s".repeat(64);
 const PASSWORD = "Correct-Horse-Battery-9";
@@ -17,6 +18,7 @@ type SignupBody = {
   mailPassword: string;
   detailProof: string;
   emailPublication?: string;
+  publicationNoticeVersion?: string;
 };
 
 function req(method: string, path: string, body?: unknown): Request {
@@ -181,11 +183,13 @@ Deno.test({
       const res = await handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
         home, server: SERVER, password: PASSWORD, username: "opaquebox",
         emailPublication: "opaque",
+        publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
       }));
       const body = await res.json();
       assertEquals(res.status, 200, JSON.stringify(body));
       assertEquals(body.email, email);
       assertEquals(signups[0].emailPublication, "opaque");
+      assertEquals(signups[0].publicationNoticeVersion, MAILBOX_PUBLICATION_NOTICE_VERSION);
       const publicRecord = await (await handleRequest(req("GET", `/api/v1/identity/public?home=${encodeURIComponent(home)}&server=${SERVER}`))).json();
       const [claim] = publicRecord.details;
       assertEquals(claim.path, "opaque::email");

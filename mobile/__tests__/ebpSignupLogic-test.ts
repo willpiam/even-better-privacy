@@ -26,6 +26,7 @@ import {
   validateMailUsername,
   wizardSteps,
 } from '../src/services/mail/ebpSignupLogic';
+import {MAILBOX_PUBLICATION_NOTICE_VERSION} from '../../common/EmailDetails';
 
 const IMAP = {host: 'mail.pqpost.test', port: 993, secure: true};
 const SMTP = {host: 'mail.pqpost.test', port: 465, secure: true};
@@ -61,6 +62,8 @@ describe('ebpSignupLogic', () => {
         username: 'Alice',
         mailPassword: 'p'.repeat(32),
         detailProof: 'deadbeef',
+        emailPublication: 'opaque',
+        publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
       }),
     );
     expect(body).toEqual({
@@ -68,6 +71,8 @@ describe('ebpSignupLogic', () => {
       username: 'alice',
       mailPassword: 'p'.repeat(32),
       detailProof: 'deadbeef',
+      emailPublication: 'opaque',
+      publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
     });
   });
 

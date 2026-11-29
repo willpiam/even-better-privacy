@@ -8,7 +8,7 @@ import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import AppButton from '../components/AppButton';
 import SegmentedControl from '../components/SegmentedControl';
-import type {EmailPublication} from '../../../common/EmailDetails';
+import {MAILBOX_PUBLICATION_NOTICE_VERSION, type EmailPublication} from '../../../common/EmailDetails';
 import Card from '../components/Card';
 import StatusBanner from '../components/StatusBanner';
 import {randomHex, validatePassword} from '../ebpCore';
@@ -82,6 +82,8 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const [usernameHint, setUsernameHint] = useState('');
   const [usernameOk, setUsernameOk] = useState(false);
   const [emailPublication, setEmailPublication] = useState<EmailPublication>();
+  const [savedEmailPublication, setSavedEmailPublication] = useState<EmailPublication>();
+  const publicationNoticeVersion = useRef<string | undefined>(undefined);
   const [testMailEnabled, setTestMailEnabled] = useState(false);
   const [testMode, setTestMode] = useState(false);
   const [configLoading, setConfigLoading] = useState(true);
@@ -309,11 +311,13 @@ export default function OnboardingWizardScreen(): JSX.Element {
 
   const signupCheckpoint = (name = identityName, id = orderId): PendingSignup => ({
     server, domain, identityName: name, username: normalizedUsername, orderId: id, testMode, emailPublication,
+    publicationNoticeVersion: publicationNoticeVersion.current,
   });
 
   const runCreate = async () => {
     if (creating.current) return;
-    if (!emailPublication) return;
+    const noticeVersion = publicationNoticeVersion.current;
+    if (!emailPublication || noticeVersion !== MAILBOX_PUBLICATION_NOTICE_VERSION) return;
     if (!config?.enabled) return;
     if (testMode && config.domain !== TEST_MAIL_DOMAIN) return;
     if (paid && (!testMode || domain !== TEST_MAIL_DOMAIN)) return;
@@ -413,6 +417,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
         config,
         testMode,
         emailPublication,
+        publicationNoticeVersion: noticeVersion,
       });
       setTask('mailbox', 'done');
       if (paid) {
@@ -537,6 +542,9 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setIdentityName(signup.identityName);
       setOrderId(signup.orderId);
       setEmailPublication(signup.emailPublication);
+      setSavedEmailPublication(signup.emailPublication);
+      const agreed = signup.emailPublication && signup.publicationNoticeVersion === MAILBOX_PUBLICATION_NOTICE_VERSION;
+      publicationNoticeVersion.current = agreed ? MAILBOX_PUBLICATION_NOTICE_VERSION : undefined;
       setPaid(true);
       setUseExisting(true);
       setResuming(true);
@@ -545,7 +553,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setPassword('');
       setPasswordHint('');
       setTasks({keys: 'done', publish: 'pending', mailbox: 'pending'});
-      setStep(signup.action === 'restore' || signup.emailPublication ? 'unlock' : 'publication');
+      setStep(signup.action === 'restore' || agreed ? 'unlock' : 'publication');
     } catch (error) {
       setConfigError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -618,11 +626,13 @@ export default function OnboardingWizardScreen(): JSX.Element {
 
   const onAddressNext = () => {
     if (!usernameOk) return;
+    publicationNoticeVersion.current = undefined;
     setStep('publication');
   };
 
   const onPublicationNext = () => {
     if (!emailPublication) return;
+    publicationNoticeVersion.current = MAILBOX_PUBLICATION_NOTICE_VERSION;
     if (useExisting) {
       setStep('unlock');
       return;
@@ -664,10 +674,10 @@ export default function OnboardingWizardScreen(): JSX.Element {
           <View style={styles.welcomeArt}>
             <FoxArt place="compose" size={180} />
           </View>
-          <Text style={styles.title}>Get a quantum-secure email address</Text>
+          <Text style={styles.title}>Get an EBP email address</Text>
           <Text style={styles.body}>
-            In about a minute you'll have a new email address and a set of
-            post-quantum keys that sign and encrypt your mail end to end.
+            Create a hosted mailbox and a set of post-quantum keys you can use
+            to sign and encrypt email end to end.
           </Text>
           <StatusBanner message={configError} kind="error" />
           {pending.map(signup => (
@@ -822,6 +832,10 @@ export default function OnboardingWizardScreen(): JSX.Element {
       {step === 'publication' ? (
         <Card padded style={styles.stack}>
           <Text style={styles.title}>How should people find you?</Text>
+          <Text style={styles.hint} testID="onboarding-publication-notice">
+            EBP publishes your public key so others can encrypt email to you. Choose how your address is linked to that key.
+            Your mail provider stores ordinary email and can read it.
+          </Text>
           <Text style={styles.hint}>
             <Text style={styles.label}>Plaintext. </Text>
             Publish your email address. People can find you by searching for your username or full address.
@@ -830,18 +844,31 @@ export default function OnboardingWizardScreen(): JSX.Element {
             <Text style={styles.label}>Opaque. </Text>
             Publish a hash of your address. To find you by email, people need to enter or guess your exact full address.
           </Text>
-          <SegmentedControl
-            testID="onboarding-email-publication"
-            options={[
-              {label: 'Plaintext', value: 'plaintext'},
-              {label: 'Opaque', value: 'opaque'},
-            ]}
-            value={emailPublication ?? ''}
-            onChange={value => {
-              if (value === 'plaintext' || value === 'opaque') setEmailPublication(value);
-            }}
-          />
-          <AppButton title="Next" testID="onboarding-publication-next" disabled={!emailPublication} onPress={onPublicationNext} />
+          {resuming && savedEmailPublication ? (
+            <Text style={styles.hint}>Saved choice: {savedEmailPublication === 'opaque' ? 'Opaque' : 'Plaintext'}</Text>
+          ) : (
+            <SegmentedControl
+              testID="onboarding-email-publication"
+              options={[
+                {label: 'Plaintext', value: 'plaintext'},
+                {label: 'Opaque', value: 'opaque'},
+              ]}
+              value={emailPublication ?? ''}
+              onChange={value => {
+                if (value !== 'plaintext' && value !== 'opaque') return;
+                publicationNoticeVersion.current = undefined;
+                setEmailPublication(value);
+              }}
+            />
+          )}
+          {domain === 'pqpost.com' || domain === TEST_MAIL_DOMAIN ? (
+            <AppButton
+              title="PQPost Privacy Policy"
+              variant="secondary"
+              onPress={() => void Linking.openURL('https://pqpost.com/privacy')}
+            />
+          ) : null}
+          <AppButton title="Agree to publication" testID="onboarding-publication-next" disabled={!emailPublication} onPress={onPublicationNext} />
           <AppButton title="Back" variant="secondary" onPress={() => setStep(resuming ? 'welcome' : 'address')} />
         </Card>
       ) : null}

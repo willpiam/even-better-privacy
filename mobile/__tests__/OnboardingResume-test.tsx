@@ -12,6 +12,7 @@ import {readMailStore, selectMailAccount} from '../src/services/mail/accountStor
 import {fetchIdentityPublication} from '../src/services/identityPublication';
 import {getCurrentIdentity, listIdentities, setCurrentIdentity} from '../src/services/storage';
 import {publishIdentity} from '../src/services/publish';
+import {MAILBOX_PUBLICATION_NOTICE_VERSION} from '../../common/EmailDetails';
 
 const mockNavigate = jest.fn();
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -53,6 +54,7 @@ const signup: PendingSignup = {
   server: 'https://keys.pqpost.com', domain: 'test.pqpost.com',
   identityName: 'Personal', username: 'alice', orderId: '123e4567-e89b-42d3-a456-426614174000', testMode: true,
   emailPublication: 'opaque',
+  publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
 };
 const mailbox = {
   email: 'alice@test.pqpost.com',
@@ -70,6 +72,9 @@ async function mount() {
 }
 async function resume() {
   await act(async () => button('onboarding-resume-alice').props.onPress());
+  await unlock();
+}
+async function unlock() {
   await act(async () => {
     tree.root.findAllByType(TextField).find(node => node.props.testID === 'onboarding-unlock-password')!
       .props.onChangeText('identity-secret');
@@ -107,6 +112,21 @@ it('resumes after an unmount, checks the same order, then completes after paymen
   expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({identityName: 'Personal', username: 'alice', emailPublication: 'opaque'}));
   expect(createTestPaymentOrder).not.toHaveBeenCalled();
   expect(await pendingSignups(signup.server, signup.domain, true)).toEqual([]);
+});
+
+it('shows the notice before publishing when an older saved signup has no consent', async () => {
+  await savePendingSignup({...signup, publicationNoticeVersion: undefined});
+  jest.mocked(fetchPaymentOrderStatus).mockResolvedValue('confirmed');
+  await mount();
+  await act(async () => button('onboarding-resume-alice').props.onPress());
+  expect(button('onboarding-unlock-next')).toBeUndefined();
+  expect(publishIdentity).not.toHaveBeenCalled();
+  expect(button('onboarding-publication-next').props.title).toBe('Agree to publication');
+  await act(async () => button('onboarding-publication-next').props.onPress());
+  await unlock();
+  expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({
+    emailPublication: 'opaque', publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
+  }));
 });
 
 it.each(['confirmed', 'fulfilled'] as const)(

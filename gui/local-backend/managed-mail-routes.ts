@@ -404,6 +404,7 @@ export async function handleManagedMailRoutes(
       server?: unknown;
       fromName?: unknown;
       emailPublication?: unknown;
+      publicationNoticeVersion?: unknown;
     }>(req);
     const home = typeof body.home === "string" ? body.home : undefined;
     const identityName = typeof body.identity === "string"
@@ -470,6 +471,7 @@ export async function handleManagedMailRoutes(
             mailPassword,
             detailProof: entry[1],
             emailPublication: publication,
+            publicationNoticeVersion: body.publicationNoticeVersion,
           }),
         });
         const signupResult = await res.json().catch(() => ({})) as Record<

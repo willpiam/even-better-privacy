@@ -4,7 +4,7 @@ Use this inventory for the Android release and confirm it against the exact bund
 
 | Play data type | Android flow and disclosure |
 | --- | --- |
-| Personal info → Name, Email address, User IDs | An optional name and other identity details can be published or put in a message. A hosted signup publishes an email address and links it to the public identity fingerprint. Mail uses addresses for account access and delivery. |
+| Personal info → Name, Email address, User IDs | An optional name and other identity details can be published or put in a message. A hosted signup publishes either the email address or its hash with the public key. Exact-address lookup can resolve the opaque listing. The key service stores the mailbox address and records the publication choice, notice version, and server receipt time when the app sends publication consent. Mail uses addresses for account access and delivery. |
 | Messages → Emails | Hosted mail stores messages, headers, and delivery metadata. The Android client also reads and sends mail through providers selected by the user. Ordinary mail is readable by the provider. Only apply the end-to-end encryption exemption to data that meets Google's definition throughout the whole flow. |
 | Files and docs, Photos and videos, Audio files | The app can send user-selected attachments. Hosted mail retains attachments in the mailbox. File cryptography performed entirely on the device does not itself collect files. |
 | Contacts, Other user-generated content | Contacts imported and kept on the device are local. Account for addresses used in mail or submitted in network lookups, and user-entered profile details sent for publication. |

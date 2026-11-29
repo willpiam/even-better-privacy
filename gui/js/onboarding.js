@@ -11,6 +11,7 @@ const USERNAME_PATTERN = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
 const modal = document.getElementById("onboarding-modal");
 const $ = (id) => document.getElementById(id);
+const publicationNoticeVersion = $("onboarding-publication-notice").dataset.version;
 let pendingGeneration = 0;
 
 const wizard = {
@@ -19,6 +20,8 @@ const wizard = {
   username: "",
   usernameOk: false,
   emailPublication: null,
+  publicationNoticeVersion: undefined,
+  savedEmailPublication: undefined,
   password: "",
   mnemonic: "",
   quiz: [],
@@ -49,9 +52,12 @@ function showStep(step) {
   });
   wizard.step = step;
   if (step === "publication") {
+    wizard.publicationNoticeVersion = undefined;
     for (const input of modal.querySelectorAll('[name="onboarding-email-publication"]')) {
       input.checked = input.value === wizard.emailPublication;
+      input.disabled = wizard.resuming && Boolean(wizard.savedEmailPublication);
     }
+    $("onboarding-privacy-policy").hidden = wizard.domain !== "pqpost.com" && wizard.domain !== "test.pqpost.com";
     $("onboarding-publication-next").disabled = !wizard.emailPublication;
   }
   const focusTarget = {
@@ -92,6 +98,8 @@ function resetWizard() {
     username: "",
     usernameOk: false,
     emailPublication: null,
+    publicationNoticeVersion: undefined,
+    savedEmailPublication: undefined,
     password: "",
     mnemonic: "",
     quiz: [],
@@ -156,8 +164,8 @@ export async function openOnboarding() {
 }
 
 function signupCheckpoint() {
-  const {server, domain, identityName, username, orderId, emailPublication} = wizard;
-  return {server, domain, identityName, username, orderId, emailPublication};
+  const {server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion} = wizard;
+  return {server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion};
 }
 
 async function renderPendingSignups() {
@@ -210,9 +218,11 @@ async function renderPendingSignups() {
             usernameOk: true, identityCreated: true, useExistingIdentity: true,
             published: false, paid: true, password: "", mnemonic: "", resuming: true,
             emailPublication: signup.emailPublication ?? null,
+            publicationNoticeVersion: signup.publicationNoticeVersion,
+            savedEmailPublication: signup.emailPublication,
           });
           if (action === "restore") await restoreAccess();
-          else if (!wizard.emailPublication) showStep("publication");
+          else if (!wizard.emailPublication || wizard.publicationNoticeVersion !== publicationNoticeVersion) showStep("publication");
           else await runCreate();
         });
       }
@@ -501,6 +511,7 @@ async function signupMailbox() {
       username: wizard.username,
       server: wizard.server,
       emailPublication: wizard.emailPublication,
+      publicationNoticeVersion: wizard.publicationNoticeVersion,
     }),
   });
 }
@@ -523,7 +534,7 @@ function isUnlockError(message) {
 }
 
 async function runCreate() {
-  if (wizard.running) return;
+  if (wizard.running || !wizard.emailPublication || wizard.publicationNoticeVersion !== publicationNoticeVersion) return;
   wizard.running = true;
   try {
     await runCreateSteps();
@@ -769,6 +780,7 @@ export function initOnboarding({ navigateTo }) {
   });
   $("onboarding-publication-next").addEventListener("click", () => {
     if (!wizard.emailPublication) return;
+    wizard.publicationNoticeVersion = publicationNoticeVersion;
     if (wizard.useExistingIdentity || wizard.identityCreated) void runCreate();
     else showStep("password");
   });

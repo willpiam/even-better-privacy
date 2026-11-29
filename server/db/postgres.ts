@@ -318,6 +318,15 @@ export class PostgresDatabaseAdapter extends DatabaseAdapter {
     `);
 
     await this.execute(`
+      CREATE TABLE IF NOT EXISTS mailbox_publication_consents (
+        mailbox_id BIGINT PRIMARY KEY REFERENCES mailboxes(id) ON DELETE CASCADE,
+        notice_version TEXT NOT NULL,
+        publication TEXT NOT NULL CHECK (publication IN ('plaintext', 'opaque')),
+        accepted_at BIGINT NOT NULL
+      )
+    `);
+
+    await this.execute(`
       CREATE TABLE IF NOT EXISTS mail_payment_orders (
         order_id TEXT PRIMARY KEY,
         username TEXT NOT NULL,

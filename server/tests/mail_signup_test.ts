@@ -1,7 +1,11 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.6";
 import { createIdentityPayload, createSignedProof } from "./helpers.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
-import { publishedMailboxDetail, type EmailPublication } from "../../common/EmailDetails.ts";
+import {
+  type EmailPublication,
+  MAILBOX_PUBLICATION_NOTICE_VERSION,
+  publishedMailboxDetail,
+} from "../../common/EmailDetails.ts";
 import {
   buildMailDeleteDetail,
   buildMailPasswordResetDetail,
@@ -151,6 +155,7 @@ async function signup(
   headers: Record<string, string> = {},
   resetLimit = true,
   emailPublication?: EmailPublication,
+  publicationNoticeVersion?: string,
 ): Promise<Response> {
   const primaryDomain = Deno.env.get("MAIL_DOMAIN");
   const domain = primaryDomain === "pqpost.com" && headers["x-ebp-mail-mode"] === "test"
@@ -169,6 +174,7 @@ async function signup(
     mailPassword: MAIL_PASSWORD,
     detailProof: proof,
     emailPublication,
+    publicationNoticeVersion,
   }, headers, resetLimit);
 }
 
@@ -201,6 +207,7 @@ Deno.test("mail signup config returns domain and connection info", async () => {
     const body = await res.json();
     assertEquals(body.enabled, true);
     assertEquals(body.domain, DOMAIN);
+    assertEquals(body.publicationNoticeVersion, MAILBOX_PUBLICATION_NOTICE_VERSION);
     assertEquals(body.imap, { host: `mail.${DOMAIN}`, port: 993, secure: true });
     assertEquals(body.smtp, { host: `mail.${DOMAIN}`, port: 465, secure: true });
   });
@@ -215,6 +222,7 @@ Deno.test("signup provisions mailbox, stores verified email detail", async () =>
     assertEquals(body.email, `alice@${DOMAIN}`);
     assertEquals(body.login, `alice@${DOMAIN}`);
     assertEquals(stalwart.accounts.size, 1);
+    assertEquals(await (await mod.getDbForTests()).query("SELECT mailbox_id FROM mailbox_publication_consents"), []);
     const createCall = stalwart.calls.find((c) => c.method === "x:Account/set");
     const created = (createCall!.args.create as Record<string, Record<string, unknown>>).new1;
     assertEquals(created.name, "alice");
@@ -503,14 +511,37 @@ function deleteProof(
   }).proof;
 }
 
-Deno.test("opaque mailbox can be restored by its owner and is revoked on deletion", async () => {
-  await withServer(async (mod) => {
+Deno.test("opaque mailbox consent is recorded at signup and removed on deletion", async () => {
+  await withServer(async (mod, stalwart) => {
     const identity = await registerIdentity(mod);
     const username = "opaqueuser";
     const email = `${username}@${DOMAIN}`;
-    const created = await signup(mod, identity, username, 0, {}, true, "opaque");
+    const unsupported = await post(mod, "/api/v1/mail/signup", {
+      fingerprint: identity.fingerprint,
+      username,
+      emailPublication: "opaque",
+      publicationNoticeVersion: "unsupported",
+    });
+    assertEquals(unsupported.status, 400);
+    assertEquals((await unsupported.json()).error, "unsupported mailbox publication notice version");
+    assertEquals(stalwart.accounts.size, 0);
+
+    const startedAt = Date.now();
+    const created = await signup(mod, identity, username, 0, {}, true, "opaque", MAILBOX_PUBLICATION_NOTICE_VERSION);
     assertEquals(created.status, 200);
     await created.body?.cancel();
+    const db = await mod.getDbForTests();
+    const receipts = await db.query(
+      `SELECT consent.notice_version, consent.publication, consent.accepted_at
+       FROM mailbox_publication_consents consent JOIN mailboxes mailbox ON mailbox.id = consent.mailbox_id
+       WHERE mailbox.username = ? AND mailbox.domain = ?`,
+      [username, DOMAIN],
+    );
+    assertEquals(receipts.length, 1);
+    const [version, mode, time] = receipts[0];
+    assertEquals(version, MAILBOX_PUBLICATION_NOTICE_VERSION);
+    assertEquals(mode, "opaque");
+    assert(Number(time) >= startedAt && Number(time) <= Date.now());
 
     const reset = await post(mod, "/api/v1/mail/reset-password", {
       fingerprint: identity.fingerprint,
@@ -537,6 +568,7 @@ Deno.test("opaque mailbox can be restored by its owner and is revoked on deletio
     assertEquals(record.revokedDetails, ["opaque::email"]);
     assertEquals(record.detailsMeta["opaque::email"].verified, false);
     assertEquals(record.details.email, undefined);
+    assertEquals(await db.query("SELECT mailbox_id FROM mailbox_publication_consents"), []);
   });
 });
 

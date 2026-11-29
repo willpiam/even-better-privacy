@@ -1,6 +1,11 @@
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
-import { EMAIL_DETAIL_PATHS, emailDetailMatches, publishedMailboxDetail } from "../../common/EmailDetails.ts";
+import {
+  EMAIL_DETAIL_PATHS,
+  emailDetailMatches,
+  MAILBOX_PUBLICATION_NOTICE_VERSION,
+  publishedMailboxDetail,
+} from "../../common/EmailDetails.ts";
 import {
   buildMailDeleteDetail,
   buildMailPasswordResetDetail,
@@ -209,6 +214,7 @@ export function handleMailSignupConfig(req?: Request): Response {
   return json({
     enabled: true,
     domain: settings.domain,
+    publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
     ...connectionInfo(settings),
   });
 }
@@ -354,6 +360,10 @@ export async function handleMailSignup(
   if (publication !== "opaque" && publication !== "plaintext") {
     return json({ error: "emailPublication must be plaintext or opaque" }, 400);
   }
+  const noticeVersion = payload.publicationNoticeVersion;
+  if (noticeVersion !== undefined && noticeVersion !== MAILBOX_PUBLICATION_NOTICE_VERSION) {
+    return json({ error: "unsupported mailbox publication notice version" }, 400);
+  }
   const { path, detail } = publishedMailboxDetail(email, publication);
 
   const mailPassword = validateMailPassword(payload.mailPassword);
@@ -497,6 +507,13 @@ export async function handleMailSignup(
       const claim = { fingerprint, path, detail, proof: detailProof, createdAt };
       await (currentEmail ? updateDetail : insertDetail)(db, claim);
       await markDetailVerified(db, fingerprint, path, now);
+      if (noticeVersion !== undefined) {
+        await db.query(
+          `INSERT INTO mailbox_publication_consents (mailbox_id, notice_version, publication, accepted_at)
+           SELECT id, ?, ?, ? FROM mailboxes WHERE identity_fingerprint = ?`,
+          [noticeVersion, publication, now, fingerprint],
+        );
+      }
       if (paidOrder && !await fulfillPaymentOrder(db, paidOrder.orderId)) {
         throw new MailSignupConflict("payment order is no longer available");
       }

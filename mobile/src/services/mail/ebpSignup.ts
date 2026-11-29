@@ -324,6 +324,7 @@ export async function signupEbpMailbox(params: {
   config: EbpSignupConfig;
   testMode?: boolean;
   emailPublication?: EmailPublication;
+  publicationNoticeVersion: string;
 }): Promise<EbpSignupResult & {accountId: string; mailPassword: string}> {
   if (!params.config.enabled) {
     throw new Error('This key server does not offer EBP email sign-up');
@@ -364,6 +365,7 @@ export async function signupEbpMailbox(params: {
           mailPassword,
           detailProof: entry[1],
           emailPublication: params.emailPublication,
+          publicationNoticeVersion: params.publicationNoticeVersion,
         }),
       }));
       if (!res.ok) {
