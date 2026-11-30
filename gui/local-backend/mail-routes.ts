@@ -923,10 +923,8 @@ export async function handleMailRoutes(
       });
     } else {
       const contacts = encryptFor;
-      const provisional = identity.signAndEncryptForMany(message, contacts, {
-        attachmentManifest: [],
-      });
-      const contentKey = hexToBytes(provisional.contentKey);
+      const contentKeyHex = randomHex(32);
+      const contentKey = hexToBytes(contentKeyHex);
       const encryptedAttachmentsMulti = attachmentsInput.map((attachment) => {
         const attachmentId = randomHex(12);
         const envelope = createEmailAttachmentCleartextEnvelope({
@@ -958,7 +956,7 @@ export async function handleMailRoutes(
         contacts,
         {
           attachmentManifest,
-          contentKeyHex: provisional.contentKey,
+          contentKeyHex,
         },
       );
       bodyPayload = buildEncryptedSignedMessageMultiPayload({

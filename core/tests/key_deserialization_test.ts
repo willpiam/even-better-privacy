@@ -6,6 +6,7 @@ import { DilithiumSigningKey } from "../Dilithium.ts";
 import { SphincsSigningKey } from "../Sphincs.ts";
 import { KyberEncryptionKey } from "../Kyber.ts";
 import { Identity } from "../Identity.ts";
+import { base64ToBytes, bytesToBase64 } from "../Base64.ts";
 
 function withoutKeyGeneration(run: () => void): void {
   const implementations = [
@@ -34,13 +35,17 @@ function withoutKeyGeneration(run: () => void): void {
 }
 
 for (const signingType of ["dilithium", "sphincs"] as const) {
-  Deno.test(`${signingType}: identity JSON and storage restore keys without key generation`, () => {
+  Deno.test(`${signingType}: JSON, public storage, and validated sessions restore keys without key generation`, () => {
     const original = new Identity(signingType, "kyber");
     const key = new Uint8Array(32).fill(7);
     const storage = original.toStorageFormatWithKey(
       key,
       new Uint8Array(16).fill(8),
     );
+    // The first private load validates the key pair. A validated session and
+    // public-only loads should not need any key generation.
+    const firstLoad = Identity.fromStorageFormatWithKey(storage, key);
+    assertEquals(firstLoad.signingKey.toJSON(), original.signingKey.toJSON());
     withoutKeyGeneration(() => {
       const restored = Identity.fromJSON(original.toJSON());
       assert(restored instanceof Identity);
@@ -88,5 +93,42 @@ Deno.test("key deserialization retains variant validation", () => {
         "Invalid",
       );
     }
+  }
+});
+
+Deno.test("SPHINCS+ storage validates the seed and embedded public key without signing", () => {
+  const identity = new Identity("sphincs", "kyber");
+  const key = new Uint8Array(32).fill(7);
+  const salt = new Uint8Array(16).fill(8);
+  const storage = identity.toStorageFormatWithKey(key, salt);
+  const sign = SphincsSigningKey.prototype.sign;
+  SphincsSigningKey.prototype.sign = () => {
+    throw new Error("opening an identity must not sign");
+  };
+  try {
+    const loaded = Identity.fromStorageFormatWithKey(storage, key);
+    assertEquals(loaded.toFingerprint(), identity.toFingerprint());
+    const serialized = JSON.parse(loaded.signingKey.toJSON());
+    const secretKey = base64ToBytes(serialized.secretKey);
+    for (const index of [0, secretKey.length - 1]) {
+      secretKey[index] ^= 1;
+      loaded.signingKey = SphincsSigningKey.fromJSON(JSON.stringify({
+        ...serialized,
+        secretKey: bytesToBase64(secretKey),
+      }));
+      assertThrows(
+        () => Identity.fromStorageFormatWithKey(
+          loaded.toStorageFormatWithKey(key, salt),
+          key,
+        ),
+        Error,
+        "Private identity keys do not match public metadata",
+      );
+      secretKey[index] ^= 1;
+    }
+    secretKey.fill(0);
+  } finally {
+    SphincsSigningKey.prototype.sign = sign;
+    key.fill(0);
   }
 });

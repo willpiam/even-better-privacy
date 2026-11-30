@@ -6,6 +6,7 @@ import { base64ToBytes, bytesToBase64 } from "./Base64.ts";
 import { toHex } from "./Hex.ts";
 
 type SphincsVariant = {
+	lengths: { seed: number; publicKey: number; secretKey: number };
 	keygen: (seed?: Uint8Array) => { publicKey: Uint8Array; secretKey: Uint8Array };
 	sign: (message: Uint8Array, secretKey: Uint8Array) => Uint8Array;
 	verify: (signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array) => boolean;
@@ -46,6 +47,28 @@ export class SphincsSigningKey extends SigningKey {
 
     verify(message: string, signature: string): boolean {
         return SphincsSigningKey.verify(this.variant, message, signature, bytesToBase64(this.key.publicKey));
+    }
+
+    hasMatchingPrivateKey(): boolean {
+        const {publicKey, secretKey} = this.key;
+        const implementation = ((slh_dsa as unknown) as Record<string, SphincsVariant>)[this.variant];
+        const {lengths} = implementation;
+        if (publicKey.length !== lengths.publicKey || secretKey.length !== lengths.secretKey) return false;
+
+        // FIPS 205 stores SK.seed || SK.prf || PK.seed || PK.root. Key
+        // generation takes the first three fields and computes PK.root.
+        const seed = secretKey.slice(0, lengths.seed);
+        let rebuilt: ReturnType<SphincsVariant["keygen"]> | undefined;
+        try {
+            rebuilt = implementation.keygen(seed);
+            const publicKeyOffset = lengths.secretKey - lengths.publicKey;
+            return rebuilt.publicKey.every((byte, index) =>
+                byte === publicKey[index] && byte === secretKey[publicKeyOffset + index]
+            );
+        } finally {
+            seed.fill(0);
+            rebuilt?.secretKey.fill(0);
+        }
     }
 
     sign(message: string): string {

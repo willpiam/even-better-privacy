@@ -326,8 +326,11 @@ function applyPrivateKeysFromJson(
     if (
       !storageKey || validatedStorageKeys.get(storageKey) !== validationDigest
     ) {
+      const signingKeyMatches = signing instanceof SphincsSigningKey
+        ? signing.hasMatchingPrivateKey()
+        : signing.verify(challenge, signing.sign(challenge));
       if (
-        !signing.verify(challenge, signing.sign(challenge)) ||
+        !signingKeyMatches ||
         encryption.decrypt(encryption.encrypt(challenge)) !== challenge
       ) {
         throw new StorageFormatError(
