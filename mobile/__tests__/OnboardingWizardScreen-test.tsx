@@ -224,10 +224,13 @@ it('creates long test names without payment assets or checkout', async () => {
 it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode', async () => {
   jest.mocked(isExperimentalHqcEnabled).mockReturnValue(true);
   const experimentalConfig = {...config(true), noLattices: true as const};
+  const mnemonic = 'abandon '.repeat(23) + 'art';
   jest.mocked(fetchEbpSignupConfig).mockResolvedValue(experimentalConfig);
   jest.mocked(validatePassword).mockReturnValue({ok: true, strength: 4});
-  jest.mocked(createHdMnemonic).mockReturnValue('abandon '.repeat(11) + 'about');
-  jest.mocked(randomHex).mockReturnValueOnce('0').mockReturnValueOnce('1').mockReturnValueOnce('2');
+  jest.mocked(createHdMnemonic).mockReturnValue(mnemonic);
+  for (const value of ['0', 'b', '17', '1', '2', '3']) {
+    jest.mocked(randomHex).mockReturnValueOnce(value);
+  }
   jest.mocked(getMailTestMode).mockResolvedValue(true);
   await act(async () => { tree = renderer.create(<OnboardingWizardScreen />); });
   expect(has('onboarding-use-current')).toBe(false);
@@ -243,14 +246,30 @@ it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode',
     field('onboarding-password').props.onChangeText('secret');
     field('onboarding-password-confirm').props.onChangeText('secret');
   });
-  await press('onboarding-password-next');
+  await act(async () => {
+    const next = button('onboarding-password-next').props.onPress;
+    next();
+    next();
+  });
+  expect(createHdMnemonic).toHaveBeenCalledTimes(1);
   await press('onboarding-phrase-next');
   await act(async () => {
-    for (const index of [1, 2, 3]) field(`onboarding-quiz-${index}`).props.onChangeText('abandon');
+    field('onboarding-quiz-1').props.onChangeText('1. abandon');
+    field('onboarding-quiz-12').props.onChangeText('12. Abandon');
+    field('onboarding-quiz-24').props.onChangeText('24. abandon');
   });
   await press('onboarding-create');
+  expect(createHdIdentity).not.toHaveBeenCalled();
+  expect(tree.root.findAllByProps({children: 'Check word #24.'})).not.toHaveLength(0);
+  await press('onboarding-review-phrase');
+  expect(has('onboarding-word-24')).toBe(true);
+  await press('onboarding-phrase-next');
+  expect(field('onboarding-quiz-1').props.value).toBe('1. abandon');
+  expect(field('onboarding-quiz-12').props.value).toBe('12. Abandon');
+  await act(async () => field('onboarding-quiz-24').props.onChangeText('24. art'));
+  await press('onboarding-create');
   expect(fetchEbpSignupConfig).toHaveBeenCalledWith(PRODUCTION_KEY_SERVER, NO_LATTICES_MAIL_MODE);
-  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({profile: 'sphincs-hqc'}));
+  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({mnemonic, profile: 'sphincs-hqc'}));
   expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({config: experimentalConfig, testMode: true}));
 });
 

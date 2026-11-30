@@ -51,7 +51,12 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
   test.setTimeout(120_000);
   const username = generateHumanName().toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 20) || "wizard";
   let signupBody: Record<string, unknown> | null = null;
+  let phraseRequests = 0;
 
+  await page.route("**/api/v1/hd/mnemonic", (route) => {
+    if (route.request().method() === "POST") phraseRequests++;
+    return route.continue();
+  });
   await page.route("**/api/v1/mail/ebp-signup/config**", (route) =>
     fulfillJson(route, {
       server: testServerUrl,
@@ -121,27 +126,35 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
   await page.locator("#onboarding-password-next").click();
   await expect(page.locator("#onboarding-password-hint")).toContainText("match");
   await page.fill("#onboarding-password-confirm", testPassword);
-  await page.locator("#onboarding-password-next").click();
+  await page.locator("#onboarding-password-next").evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
 
-  await expect(page.locator("#onboarding-words li")).toHaveCount(24, { timeout: 15_000 });
-  const words = await page.locator("#onboarding-words li").evaluateAll((items) =>
-    items.map((li) => li.childNodes[1]?.textContent ?? "")
-  );
+  const phraseWords = page.locator("#onboarding-words li");
+  await expect(phraseWords).toHaveCount(24, { timeout: 15_000 });
+  const words = await phraseWords.allInnerTexts();
   expect(words).toHaveLength(24);
   await page.locator("#onboarding-phrase-next").click();
 
   const quizInputs = page.locator("#onboarding-quiz input");
   await expect(quizInputs).toHaveCount(3);
-  for (const input of await quizInputs.all()) {
-    await input.fill("wrong");
-  }
+  const prompts = await page.locator("#onboarding-quiz label").allTextContents();
+  const indexes = prompts.map(label => Number(label.match(/^Word #(\d+)$/)?.[1]) - 1);
+  await quizInputs.first().fill("wrong");
+  await quizInputs.nth(1).fill(words[indexes[1]]);
+  await quizInputs.nth(2).fill(words[indexes[2]]);
   await page.locator("#onboarding-create").click();
-  await expect(page.locator("#onboarding-quiz-hint")).toContainText("don't match");
-  for (const input of await quizInputs.all()) {
-    const index = Number(await input.getAttribute("data-quiz-index"));
-    await input.fill(words[index]);
-  }
+  await expect(page.locator("#onboarding-quiz-hint")).toContainText(`Check word #${indexes[0] + 1}`);
+  await page.locator('[data-step="confirm"]').getByRole("button", { name: "Back" }).click();
+  await expect(phraseWords).toHaveText(words);
+  await page.locator("#onboarding-phrase-next").click();
+  await expect(page.locator("#onboarding-quiz label")).toHaveText(prompts);
+  await expect(quizInputs.nth(1)).toHaveValue(words[indexes[1]]);
+  await expect(quizInputs.nth(2)).toHaveValue(words[indexes[2]]);
+  await quizInputs.first().fill(words[indexes[0]]);
   await page.locator("#onboarding-create").click();
+  expect(phraseRequests).toBe(1);
 
   await expect(page.locator('[data-step="done"]')).toBeVisible({ timeout: 90_000 });
   await expect(page.locator("#onboarding-result-email")).toHaveText(`${username}@${DOMAIN}`);

@@ -1,5 +1,5 @@
 import { DEFAULT_SERVER_URL, state } from "./state.js";
-import { api, setStatus } from "./ui.js";
+import { api, setButtonLoading, setStatus } from "./ui.js";
 import { requestPassword, showConfirmModal } from "./modals.js";
 import { loadAll } from "./render.js";
 import { pendingSignups, savePendingSignup, completeMailboxSignup, removePendingSignup } from "./mail-signup-resume.js";
@@ -13,6 +13,7 @@ const modal = document.getElementById("onboarding-modal");
 const $ = (id) => document.getElementById(id);
 const publicationNoticeVersion = $("onboarding-publication-notice").dataset.version;
 let pendingGeneration = 0;
+let passwordRequest;
 
 const wizard = {
   server: "",
@@ -48,11 +49,19 @@ function mailboxTermsAccepted() {
   return !wizard.mailboxTerms || wizard.acceptedMailboxTermsVersion === wizard.mailboxTerms.version;
 }
 
+function cancelPasswordRequest() {
+  if (!passwordRequest) return;
+  passwordRequest.abort();
+  passwordRequest = undefined;
+  setButtonLoading($("onboarding-password-next"), false);
+}
+
 function syncPublicationNext() {
   $("onboarding-publication-next").disabled = !wizard.emailPublication || !mailboxTermsAccepted();
 }
 
 function showStep(step) {
+  if (step !== "password") cancelPasswordRequest();
   modal.querySelectorAll(".onboarding-step").forEach((el) => {
     el.classList.toggle("active", el.dataset.step === step);
   });
@@ -318,6 +327,7 @@ async function cancelSignup(signup, localOnly) {
 }
 
 function closeOnboarding() {
+  cancelPasswordRequest();
   modal.classList.remove("active");
   wizard.password = "";
   wizard.mnemonic = "";
@@ -390,6 +400,7 @@ function onUsernameInput() {
 }
 
 async function onPasswordNext() {
+  if (wizard.step !== "password" || passwordRequest) return;
   const password = $("onboarding-password").value;
   const confirm = $("onboarding-password-confirm").value;
   if (!password) {
@@ -400,39 +411,47 @@ async function onPasswordNext() {
     setHint("onboarding-password-hint", "Passwords don't match.", "error");
     return;
   }
+  const request = new AbortController();
+  passwordRequest = request;
+  const { signal } = request;
+  const button = $("onboarding-password-next");
+  setButtonLoading(button, true);
   try {
     const check = await api("/password/check", {
       method: "POST",
+      signal,
       body: JSON.stringify({
         password,
         enforcePasswordPolicy: state.enforcePasswordPolicy,
       }),
     });
+    if (signal.aborted) return;
     if (!check.ok) {
       const tips = (check.suggestions ?? []).join(" ");
       setHint("onboarding-password-hint", `${check.reason} ${tips}`.trim(), "error");
       return;
     }
-  } catch (err) {
-    setHint("onboarding-password-hint", err.message, "error");
-    return;
-  }
-  wizard.password = password;
-  setHint("onboarding-password-hint", "");
-  if (!wizard.mnemonic) {
-    try {
+    if (!wizard.mnemonic) {
       const res = await api("/hd/mnemonic", {
         method: "POST",
+        signal,
         body: JSON.stringify({ strength: 256 }),
       });
+      if (signal.aborted) return;
       wizard.mnemonic = res.mnemonic;
-    } catch (err) {
-      setHint("onboarding-password-hint", err.message, "error");
-      return;
+    }
+    wizard.password = password;
+    setHint("onboarding-password-hint", "");
+    renderWords();
+    showStep("phrase");
+  } catch (err) {
+    if (!signal.aborted) setHint("onboarding-password-hint", err.message, "error");
+  } finally {
+    if (passwordRequest === request) {
+      passwordRequest = undefined;
+      setButtonLoading(button, false);
     }
   }
-  renderWords();
-  showStep("phrase");
 }
 
 function renderWords() {
@@ -468,6 +487,8 @@ function renderQuiz() {
     const input = document.createElement("input");
     input.type = "text";
     input.autocomplete = "off";
+    input.setAttribute("autocapitalize", "none");
+    input.setAttribute("autocorrect", "off");
     input.spellcheck = false;
     input.dataset.quizIndex = String(index);
     label.appendChild(input);
@@ -477,11 +498,18 @@ function renderQuiz() {
   setTimeout(() => container.querySelector("input")?.focus(), 0);
 }
 
-function quizPasses() {
+function mismatchedQuizPositions() {
   const words = wizard.mnemonic.split(/\s+/);
-  return [...$("onboarding-quiz").querySelectorAll("input")].every((input) =>
-    input.value.trim().toLowerCase() === words[Number(input.dataset.quizIndex)]
-  );
+  const container = $("onboarding-quiz");
+  const mismatches = [];
+  for (const index of wizard.quiz) {
+    const input = container.querySelector(`[data-quiz-index="${index}"]`);
+    const entry = (input?.value ?? "").trim().toLowerCase();
+    const prefix = `${index + 1}.`;
+    const answer = entry.startsWith(prefix) ? entry.slice(prefix.length).trimStart() : entry;
+    if (answer !== words[index]) mismatches.push(index + 1);
+  }
+  return mismatches;
 }
 
 function setTask(task, taskState) {
@@ -828,12 +856,15 @@ export function initOnboarding({ navigateTo }) {
     if (e.key === "Enter") void onPasswordNext();
   });
   $("onboarding-phrase-next").addEventListener("click", () => {
-    renderQuiz();
+    if (!wizard.quiz.length) renderQuiz();
     showStep("confirm");
   });
   $("onboarding-create").addEventListener("click", () => {
-    if (!quizPasses()) {
-      setHint("onboarding-quiz-hint", "Those words don't match your phrase. Check and try again.", "error");
+    if (wizard.quiz.length !== QUIZ_WORDS) return;
+    const mismatches = mismatchedQuizPositions();
+    if (mismatches.length) {
+      const positions = mismatches.map(position => `#${position}`).join(", ");
+      setHint("onboarding-quiz-hint", `Check ${mismatches.length === 1 ? "word" : "words"} ${positions}.`, "error");
       return;
     }
     void runCreate();

@@ -45,9 +45,9 @@ import {
   formatUsdPrice,
   isAddressTakenError,
   isAlreadyHasMailboxError,
+  mismatchedQuizPositions,
   mobileAddressChoice,
   pickQuizIndexes,
-  quizMatches,
   TEST_MAIL_DOMAIN,
   testCheckoutUrl,
   validateMailUsername,
@@ -61,6 +61,8 @@ import FoxArt, {FoxMotion} from '../components/FoxArt';
 type Step = OnboardingWizardStep;
 type TaskState = 'pending' | 'running' | 'done' | 'error';
 type TaskKey = 'keys' | 'publish' | 'mailbox';
+
+const QUIZ_WORDS = 3;
 
 const TASK_LABELS: Record<TaskKey, string> = {
   keys: 'Creating your post-quantum keys',
@@ -107,6 +109,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordHint, setPasswordHint] = useState('');
+  const passwordRequest = useRef<symbol | null>(null);
   const [mnemonic, setMnemonic] = useState('');
   const [quiz, setQuiz] = useState<number[]>([]);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -302,6 +305,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const normalizedUsername = username.trim().toLowerCase();
 
   const onPasswordNext = async () => {
+    if (passwordRequest.current) return;
     if (!password) {
       setPasswordHint('Enter a password.');
       return;
@@ -310,24 +314,37 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setPasswordHint("Passwords don't match.");
       return;
     }
-    const enforce = await getEnforcePasswordPolicy();
-    const check = validatePassword(password, {enforcePolicy: enforce});
-    if (!check.ok) {
-      setPasswordHint([check.reason, ...check.suggestions].join(' '));
-      return;
+    const request = Symbol();
+    passwordRequest.current = request;
+    try {
+      const enforce = await getEnforcePasswordPolicy();
+      if (passwordRequest.current !== request) return;
+      const check = validatePassword(password, {enforcePolicy: enforce});
+      if (!check.ok) {
+        setPasswordHint([check.reason, ...check.suggestions].join(' '));
+        return;
+      }
+      if (!mnemonic) {
+        setMnemonic(createHdMnemonic(256));
+        setQuiz([]);
+        setAnswers({});
+        setQuizHint('');
+      }
+      setPasswordHint('');
+      setStep('phrase');
+    } catch (error) {
+      if (passwordRequest.current === request) {
+        setPasswordHint(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (passwordRequest.current === request) passwordRequest.current = null;
     }
-    setPasswordHint('');
-    if (!mnemonic) {
-      setMnemonic(createHdMnemonic(256));
-    }
-    setStep('phrase');
   };
 
   const onPhraseNext = () => {
-    const total = mnemonic.trim().split(/\s+/).length;
-    setQuiz(pickQuizIndexes(3, total, randomInt));
-    setAnswers({});
-    setQuizHint('');
+    if (!quiz.length) {
+      setQuiz(pickQuizIndexes(QUIZ_WORDS, words.length, randomInt));
+    }
     setStep('confirm');
   };
 
@@ -667,10 +684,14 @@ export default function OnboardingWizardScreen(): JSX.Element {
   };
 
   const onCreate = () => {
-    if (!quizMatches(mnemonic, answers, quiz)) {
-      setQuizHint("Those words don't match your phrase. Check and try again.");
+    if (quiz.length !== QUIZ_WORDS) return;
+    const mismatches = mismatchedQuizPositions(mnemonic, answers, quiz);
+    if (mismatches.length) {
+      const positions = mismatches.map(position => `#${position}`).join(', ');
+      setQuizHint(`Check ${mismatches.length === 1 ? 'word' : 'words'} ${positions}.`);
       return;
     }
+    setQuizHint('');
     void runCreate();
   };
 
@@ -996,7 +1017,10 @@ export default function OnboardingWizardScreen(): JSX.Element {
             testID="onboarding-password-next"
             onPress={() => void onPasswordNext()}
           />
-          <AppButton title="Back" variant="secondary" onPress={() => setStep('publication')} />
+          <AppButton title="Back" variant="secondary" onPress={() => {
+            passwordRequest.current = null;
+            setStep('publication');
+          }} />
         </Card>
       ) : null}
 
@@ -1027,6 +1051,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
       {step === 'confirm' ? (
         <Card padded style={styles.stack}>
           <Text style={styles.title}>Confirm your recovery phrase</Text>
+          <Text style={styles.hint}>Enter the words at the numbered positions below. Use Back to review the same phrase.</Text>
           {quiz.map(index => (
             <TextField
               key={index}
@@ -1036,16 +1061,18 @@ export default function OnboardingWizardScreen(): JSX.Element {
               value={answers[index] ?? ''}
               onChangeText={value => setAnswers(prev => ({...prev, [index]: value}))}
               autoCapitalize="none"
+              autoComplete="off"
               autoCorrect={false}
+              importantForAutofill="no"
             />
           ))}
-          <Text style={[styles.hint, styles.err]}>{quizHint}</Text>
+          <Text accessibilityLiveRegion="polite" style={[styles.hint, styles.err]}>{quizHint}</Text>
           <AppButton
             title="Create my address"
             testID="onboarding-create"
             onPress={onCreate}
           />
-          <AppButton title="Back" variant="secondary" onPress={() => setStep('phrase')} />
+          <AppButton title="Back" testID="onboarding-review-phrase" variant="secondary" onPress={() => setStep('phrase')} />
         </Card>
       ) : null}
 

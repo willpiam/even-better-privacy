@@ -20,7 +20,7 @@ import {
   parseUsernameAvailability,
   parseVerifiedManagedEmail,
   pickQuizIndexes,
-  quizMatches,
+  mismatchedQuizPositions,
   PRODUCTION_KEY_SERVER,
   testCheckoutUrl,
   validateMailUsername,
@@ -121,11 +121,13 @@ describe('ebpSignupLogic', () => {
     expect(pickQuizIndexes(5, 2, max => Math.floor(Math.random() * max))).toHaveLength(2);
   });
 
-  test('quizMatches checks only requested words, case-insensitively', () => {
+  test('recovery confirmation checks the requested positions and accepts numbered words', () => {
     const mnemonic = 'one two three four five six';
-    expect(quizMatches(mnemonic, {0: 'One', 3: ' four '}, [0, 3])).toBe(true);
-    expect(quizMatches(mnemonic, {0: 'one', 3: 'five'}, [0, 3])).toBe(false);
-    expect(quizMatches(mnemonic, {0: 'one'}, [0, 3])).toBe(false);
+    expect(mismatchedQuizPositions(mnemonic, {0: 'One', 3: ' four '}, [0, 3])).toEqual([]);
+    expect(mismatchedQuizPositions(mnemonic, {0: '1. One', 3: ' 4.four '}, [0, 3])).toEqual([]);
+    expect(mismatchedQuizPositions(mnemonic, {0: '2. One', 3: '4. four'}, [0, 3])).toEqual([1]);
+    expect(mismatchedQuizPositions(mnemonic, {0: 'one', 3: '5. five'}, [0, 3])).toEqual([4]);
+    expect(mismatchedQuizPositions(mnemonic, {0: 'one'}, [0, 3])).toEqual([4]);
   });
 
   test('chooseIdentityName avoids collisions', () => {

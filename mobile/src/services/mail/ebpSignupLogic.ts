@@ -138,15 +138,20 @@ export function pickQuizIndexes(
   return [...picks].sort((a, b) => a - b);
 }
 
-export function quizMatches(
+export function mismatchedQuizPositions(
   mnemonic: string,
   answers: Record<number, string>,
   indexes: number[],
-): boolean {
+): number[] {
   const words = mnemonic.trim().split(/\s+/);
-  return indexes.every(
-    i => (answers[i] ?? '').trim().toLowerCase() === words[i],
-  );
+  const mismatches = [];
+  for (const index of indexes) {
+    const entry = (answers[index] ?? '').trim().toLowerCase();
+    const prefix = `${index + 1}.`;
+    const answer = entry.startsWith(prefix) ? entry.slice(prefix.length).trimStart() : entry;
+    if (answer !== words[index]) mismatches.push(index + 1);
+  }
+  return mismatches;
 }
 
 /** Choose a local identity name for the new key set that does not collide. */
