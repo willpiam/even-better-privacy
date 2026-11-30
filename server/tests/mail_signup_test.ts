@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.6";
 import { createIdentityPayload, createSignedProof } from "./helpers.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { MAILBOX_TERMS_VERSION } from "../../common/MailboxTerms.ts";
 import {
   type EmailPublication,
   MAILBOX_PUBLICATION_NOTICE_VERSION,
@@ -85,6 +86,7 @@ async function withServer(
   Deno.env.set("MAIL_HOST", `mail.${DOMAIN}`);
   Deno.env.set("MAIL_SIGNUP_ENABLED", opts.enabled === false ? "false" : "true");
   Deno.env.set("MAIL_E2E_SECRET", E2E_SECRET);
+  Deno.env.set("MAILBOX_TERMS_REQUIRED", "false");
   const stalwart = installFakeStalwart(opts.domainId ?? null);
   rateLimitStore.clear();
   const mod: MainModule = await import(`../main.ts#${crypto.randomUUID()}`);
@@ -102,7 +104,7 @@ async function withServer(
       // ignore
     }
     setStalwartClientForTests(null);
-    for (const key of ["DB_PATH", "MAIL_DOMAIN", "MAIL_HOST", "MAIL_SIGNUP_ENABLED", "MAIL_E2E_SECRET"]) {
+    for (const key of ["DB_PATH", "MAIL_DOMAIN", "MAIL_HOST", "MAIL_SIGNUP_ENABLED", "MAIL_E2E_SECRET", "MAILBOX_TERMS_REQUIRED"]) {
       Deno.env.delete(key);
     }
   }
@@ -156,6 +158,7 @@ async function signup(
   resetLimit = true,
   emailPublication?: EmailPublication,
   publicationNoticeVersion?: string,
+  acceptedMailboxTermsVersion?: string,
 ): Promise<Response> {
   const primaryDomain = Deno.env.get("MAIL_DOMAIN");
   const domain = primaryDomain === "pqpost.com" && headers["x-ebp-mail-mode"] === "test"
@@ -175,6 +178,7 @@ async function signup(
     detailProof: proof,
     emailPublication,
     publicationNoticeVersion,
+    acceptedMailboxTermsVersion,
   }, headers, resetLimit);
 }
 
@@ -208,6 +212,7 @@ Deno.test("mail signup config returns domain and connection info", async () => {
     assertEquals(body.enabled, true);
     assertEquals(body.domain, DOMAIN);
     assertEquals(body.publicationNoticeVersion, MAILBOX_PUBLICATION_NOTICE_VERSION);
+    assertEquals(body.mailboxTermsVersion, undefined);
     assertEquals(body.imap, { host: `mail.${DOMAIN}`, port: 993, secure: true });
     assertEquals(body.smtp, { host: `mail.${DOMAIN}`, port: 465, secure: true });
   });
@@ -511,11 +516,12 @@ function deleteProof(
   }).proof;
 }
 
-Deno.test("opaque mailbox consent is recorded at signup and removed on deletion", async () => {
+Deno.test("hosted signup records the terms and publication consent and removes both on deletion", async () => {
+  const domain = "pqpost.com";
   await withServer(async (mod, stalwart) => {
     const identity = await registerIdentity(mod);
     const username = "opaqueuser";
-    const email = `${username}@${DOMAIN}`;
+    const email = `${username}@${domain}`;
     const unsupported = await post(mod, "/api/v1/mail/signup", {
       fingerprint: identity.fingerprint,
       username,
@@ -524,10 +530,26 @@ Deno.test("opaque mailbox consent is recorded at signup and removed on deletion"
     });
     assertEquals(unsupported.status, 400);
     assertEquals((await unsupported.json()).error, "unsupported mailbox publication notice version");
-    assertEquals(stalwart.accounts.size, 0);
+
+    Deno.env.set("MAILBOX_TERMS_REQUIRED", "true");
+    for (const suffix of ["", "?mode=test"]) {
+      const config = await (await get(mod, `/api/v1/mail/signup/config${suffix}`)).json();
+      assertEquals(config.mailboxTermsVersion, MAILBOX_TERMS_VERSION);
+    }
+    for (const [terms, notice] of [[undefined, MAILBOX_PUBLICATION_NOTICE_VERSION], ["old", MAILBOX_PUBLICATION_NOTICE_VERSION], [MAILBOX_TERMS_VERSION, undefined]]) {
+      const rejected = await post(mod, "/api/v1/mail/signup", {
+        fingerprint: identity.fingerprint,
+        username,
+        acceptedMailboxTermsVersion: terms,
+        publicationNoticeVersion: notice,
+      });
+      assertEquals(rejected.status, 412);
+      await rejected.body?.cancel();
+      assertEquals(stalwart.accounts.size, 0);
+    }
 
     const startedAt = Date.now();
-    const created = await signup(mod, identity, username, 0, {}, true, "opaque", MAILBOX_PUBLICATION_NOTICE_VERSION);
+    const created = await signup(mod, identity, username, 0, {}, true, "opaque", MAILBOX_PUBLICATION_NOTICE_VERSION, MAILBOX_TERMS_VERSION);
     assertEquals(created.status, 200);
     await created.body?.cancel();
     const db = await mod.getDbForTests();
@@ -535,22 +557,29 @@ Deno.test("opaque mailbox consent is recorded at signup and removed on deletion"
       `SELECT consent.notice_version, consent.publication, consent.accepted_at
        FROM mailbox_publication_consents consent JOIN mailboxes mailbox ON mailbox.id = consent.mailbox_id
        WHERE mailbox.username = ? AND mailbox.domain = ?`,
-      [username, DOMAIN],
+      [username, domain],
     );
     assertEquals(receipts.length, 1);
     const [version, mode, time] = receipts[0];
     assertEquals(version, MAILBOX_PUBLICATION_NOTICE_VERSION);
     assertEquals(mode, "opaque");
     assert(Number(time) >= startedAt && Number(time) <= Date.now());
+    const termsReceipts = await db.query(
+      `SELECT terms.terms_version, terms.accepted_at
+       FROM mailbox_terms_acceptances terms JOIN mailboxes mailbox ON mailbox.id = terms.mailbox_id
+       WHERE mailbox.username = ? AND mailbox.domain = ?`,
+      [username, domain],
+    );
+    assertEquals(termsReceipts, [[MAILBOX_TERMS_VERSION, time]]);
 
     const reset = await post(mod, "/api/v1/mail/reset-password", {
       fingerprint: identity.fingerprint,
-      mailboxDomain: DOMAIN,
+      mailboxDomain: domain,
       mailPassword: MAIL_PASSWORD,
       proof: createSignedProof(identity.signingKey, {
         nonce: 1,
         path: MAIL_PASSWORD_RESET_PATH,
-        detail: buildMailPasswordResetDetail(`@${DOMAIN}`, sha256Hex(MAIL_PASSWORD)),
+        detail: buildMailPasswordResetDetail(`@${domain}`, sha256Hex(MAIL_PASSWORD)),
         timestamp: Date.now(),
       }).proof,
     });
@@ -569,7 +598,8 @@ Deno.test("opaque mailbox consent is recorded at signup and removed on deletion"
     assertEquals(record.detailsMeta["opaque::email"].verified, false);
     assertEquals(record.details.email, undefined);
     assertEquals(await db.query("SELECT mailbox_id FROM mailbox_publication_consents"), []);
-  });
+    assertEquals(await db.query("SELECT mailbox_id FROM mailbox_terms_acceptances"), []);
+  }, { domain });
 });
 
 Deno.test("delete destroys the mailbox, revokes the email detail, and retires the name", async () => {

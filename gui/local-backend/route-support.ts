@@ -1,4 +1,5 @@
 import { MAX_ENCRYPTED_FILE_BYTES } from "../../common/FileLimits.ts";
+import { type MailboxTerms, parseMailboxTerms } from "../../common/MailboxTerms.ts";
 import { Identity } from "../../core/Identity.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
 import { type HdChange, type HdProfile } from "../../core/HdPath.ts";
@@ -170,6 +171,7 @@ export type EbpMailConfig = {
   domain?: string;
   imap?: { host: string; port: number; secure: boolean };
   smtp?: { host: string; port: number; secure: boolean };
+  mailboxTerms?: MailboxTerms;
 };
 
 export async function fetchEbpMailConfig(
@@ -196,7 +198,14 @@ export async function fetchEbpMailConfig(
       `mail sign-up config failed: HTTP ${res.status}`,
     );
   }
-  return await res.json() as EbpMailConfig;
+  const { mailboxTermsVersion, ...config } = await res.json() as EbpMailConfig & {
+    mailboxTermsVersion?: unknown;
+  };
+  const mailboxTerms = parseMailboxTerms(mailboxTermsVersion);
+  if (mailboxTermsVersion !== undefined && !mailboxTerms) {
+    throw new HttpError(STATUS.BadGateway, "invalid mailbox terms version from key server");
+  }
+  return { ...config, mailboxTerms };
 }
 
 export type MailEndpoint = { host: string; port: number; secure: boolean };

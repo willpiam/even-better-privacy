@@ -1,6 +1,6 @@
 # PQPost Mailbox Terms of Service
 
-**Review draft.** This version proposes an adults-only launch. Confirm the markets PQPost will serve, verify the contact addresses, and decide how to present the first approved version to existing users.
+**Review draft for version 1.** The first release covers new hosted mailbox signups. Verify the contact addresses and approve the wording before presenting it for agreement.
 
 ## The service
 
@@ -8,7 +8,7 @@ Starling Kestrel Laboratories Inc. provides PQPost hosted mailboxes. These terms
 
 ## Eligibility and your account
 
-You may open a mailbox if you have reached the age of majority where you live and can legally enter into this agreement. You may use your mailbox where PQPost offers the service and its use is lawful.
+You may open a mailbox if you have reached the age of majority where you live and can legally enter into this agreement. PQPost may limit availability to meet legal requirements or where we cannot reasonably support the service.
 
 Choose an address you are authorized to use and keep your mailbox credentials, EBP identity password, and recovery phrase secure. Save your recovery phrase where you can retrieve it privately. You can use it to restore your EBP identity on a new device and use that identity to reset the mailbox password. The private keys and recovery phrase are held on your device and in the backups you make. If you lose access to the identity and its recovery phrase, you may lose access to the mailbox and to messages encrypted for that identity.
 

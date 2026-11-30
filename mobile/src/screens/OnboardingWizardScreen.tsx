@@ -1,6 +1,6 @@
 import {useSecretPrompt} from '../hooks/useSecretPrompt';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {Alert, AppState, Linking, StyleSheet, Text, View} from 'react-native';
+import {Alert, AppState, Linking, StyleSheet, Switch, Text, View} from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import Share from 'react-native-share';
 import {useFocusEffect, useNavigation} from '@react-navigation/native';
@@ -84,6 +84,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const [emailPublication, setEmailPublication] = useState<EmailPublication>();
   const [savedEmailPublication, setSavedEmailPublication] = useState<EmailPublication>();
   const publicationNoticeVersion = useRef<string | undefined>(undefined);
+  const [acceptedMailboxTermsVersion, setAcceptedMailboxTermsVersion] = useState<string>();
   const [testMailEnabled, setTestMailEnabled] = useState(false);
   const [testMode, setTestMode] = useState(false);
   const [configLoading, setConfigLoading] = useState(true);
@@ -187,6 +188,8 @@ export default function OnboardingWizardScreen(): JSX.Element {
   }, []);
 
   const domain = config?.enabled ? config.domain : '';
+  const mailboxTerms = config?.enabled ? config.mailboxTerms : undefined;
+  const mailboxTermsAccepted = !mailboxTerms || acceptedMailboxTermsVersion === mailboxTerms.version;
 
   const chooseDomain = async (testing: boolean) => {
     // Invalidate checks and checkout state before changing the signup domain.
@@ -312,12 +315,13 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const signupCheckpoint = (name = identityName, id = orderId): PendingSignup => ({
     server, domain, identityName: name, username: normalizedUsername, orderId: id, testMode, emailPublication,
     publicationNoticeVersion: publicationNoticeVersion.current,
+    acceptedMailboxTermsVersion,
   });
 
   const runCreate = async () => {
     if (creating.current) return;
     const noticeVersion = publicationNoticeVersion.current;
-    if (!emailPublication || noticeVersion !== MAILBOX_PUBLICATION_NOTICE_VERSION) return;
+    if (!emailPublication || noticeVersion !== MAILBOX_PUBLICATION_NOTICE_VERSION || !mailboxTermsAccepted) return;
     if (!config?.enabled) return;
     if (testMode && config.domain !== TEST_MAIL_DOMAIN) return;
     if (paid && (!testMode || domain !== TEST_MAIL_DOMAIN)) return;
@@ -329,6 +333,19 @@ export default function OnboardingWizardScreen(): JSX.Element {
     let current: TaskKey = 'keys';
     let keysPublished = published;
     try {
+      const latest = await fetchEbpSignupConfig(server, testMode);
+      if (!latest.enabled || latest.domain !== domain) {
+        throw new Error('The key server no longer offers this signup domain.');
+      }
+      if (latest.mailboxTerms?.version !== mailboxTerms?.version) {
+        setConfig(latest);
+        setAcceptedMailboxTermsVersion(undefined);
+        if (latest.mailboxTerms) {
+          publicationNoticeVersion.current = undefined;
+          setStep('publication');
+          return;
+        }
+      }
       let name = identityName;
       if (!name) {
         setTask('keys', 'running');
@@ -414,10 +431,11 @@ export default function OnboardingWizardScreen(): JSX.Element {
         password,
         username: normalizedUsername,
         server,
-        config,
+        config: latest,
         testMode,
         emailPublication,
         publicationNoticeVersion: noticeVersion,
+        acceptedMailboxTermsVersion: latest.mailboxTerms ? acceptedMailboxTermsVersion : undefined,
       });
       setTask('mailbox', 'done');
       if (paid) {
@@ -545,6 +563,8 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setSavedEmailPublication(signup.emailPublication);
       const agreed = signup.emailPublication && signup.publicationNoticeVersion === MAILBOX_PUBLICATION_NOTICE_VERSION;
       publicationNoticeVersion.current = agreed ? MAILBOX_PUBLICATION_NOTICE_VERSION : undefined;
+      const agreedToTerms = !cfg.mailboxTerms || signup.acceptedMailboxTermsVersion === cfg.mailboxTerms.version;
+      setAcceptedMailboxTermsVersion(agreedToTerms ? cfg.mailboxTerms?.version : undefined);
       setPaid(true);
       setUseExisting(true);
       setResuming(true);
@@ -553,7 +573,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setPassword('');
       setPasswordHint('');
       setTasks({keys: 'done', publish: 'pending', mailbox: 'pending'});
-      setStep(signup.action === 'restore' || agreed ? 'unlock' : 'publication');
+      setStep(signup.action === 'restore' || (agreed && agreedToTerms) ? 'unlock' : 'publication');
     } catch (error) {
       setConfigError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -627,11 +647,12 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const onAddressNext = () => {
     if (!usernameOk) return;
     publicationNoticeVersion.current = undefined;
+    setAcceptedMailboxTermsVersion(undefined);
     setStep('publication');
   };
 
   const onPublicationNext = () => {
-    if (!emailPublication) return;
+    if (!emailPublication || !mailboxTermsAccepted) return;
     publicationNoticeVersion.current = MAILBOX_PUBLICATION_NOTICE_VERSION;
     if (useExisting) {
       setStep('unlock');
@@ -868,7 +889,27 @@ export default function OnboardingWizardScreen(): JSX.Element {
               onPress={() => void Linking.openURL('https://pqpost.com/privacy')}
             />
           ) : null}
-          <AppButton title="Agree to publication" testID="onboarding-publication-next" disabled={!emailPublication} onPress={onPublicationNext} />
+          {mailboxTerms ? (
+            <>
+              <AppButton
+                title="PQPost Mailbox Terms"
+                variant="secondary"
+                onPress={() => void Linking.openURL(mailboxTerms.url)}
+              />
+              <View style={styles.termsAgreement}>
+                <Text style={styles.termsLabel}>
+                  I have reached the age of majority where I live and agree to the PQPost Mailbox Terms.
+                </Text>
+                <Switch
+                  accessibilityLabel="Confirm eligibility and agree to the PQPost Mailbox Terms"
+                  testID="onboarding-accept-mailbox-terms"
+                  value={mailboxTermsAccepted}
+                  onValueChange={checked => setAcceptedMailboxTermsVersion(checked ? mailboxTerms.version : undefined)}
+                />
+              </View>
+            </>
+          ) : null}
+          <AppButton title="Agree to publication" testID="onboarding-publication-next" disabled={!emailPublication || !mailboxTermsAccepted} onPress={onPublicationNext} />
           <AppButton title="Back" variant="secondary" onPress={() => setStep(resuming ? 'welcome' : 'address')} />
         </Card>
       ) : null}
@@ -1115,6 +1156,8 @@ const styles = StyleSheet.create({
   body: {fontSize: 14, color: colors.text, lineHeight: 20, marginBottom: 12},
   hint: {fontSize: 13, color: colors.muted, marginBottom: 8, lineHeight: 18},
   label: {fontWeight: '700'},
+  termsAgreement: {flexDirection: 'row', alignItems: 'center', gap: spacing.sm},
+  termsLabel: {flex: 1, fontSize: 14, color: colors.text, lineHeight: 20},
   ok: {color: colors.success},
   err: {color: colors.danger},
   wordGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12},

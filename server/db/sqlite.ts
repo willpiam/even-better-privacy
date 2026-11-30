@@ -250,6 +250,14 @@ export class SqliteDatabaseAdapter extends DatabaseAdapter {
     `);
 
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS mailbox_terms_acceptances (
+        mailbox_id INTEGER PRIMARY KEY REFERENCES mailboxes(id) ON DELETE CASCADE,
+        terms_version TEXT NOT NULL,
+        accepted_at INTEGER NOT NULL
+      )
+    `);
+
+    this.db.exec(`
       CREATE TABLE IF NOT EXISTS mail_payment_orders (
         order_id TEXT PRIMARY KEY,
         username TEXT NOT NULL,

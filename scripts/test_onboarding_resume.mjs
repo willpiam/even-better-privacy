@@ -32,6 +32,7 @@ try {
   const context = await browser.newContext();
   const calls = [];
   let status = 'pending';
+  let termsVersion = '1';
   let orderExists = false;
   let signupFails = false;
   let abandonedOrder = 'quoted';
@@ -39,7 +40,9 @@ try {
   await page.exposeFunction('mockApi', async (path, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
     calls.push({path, body});
-    if (path.startsWith('/mail/ebp-signup/config')) return {enabled: true, domain};
+    if (path.startsWith('/mail/ebp-signup/config')) {
+      return {enabled: true, domain, mailboxTerms: {version: termsVersion, url: `https://pqpost.com/mailbox-terms/v${termsVersion}`}};
+    }
     if (path === '/mail/ebp-signup/resume-state') {
       if (body.identity === 'Removed') return {action: abandonedOrder === 'cancelled' ? 'cancelled' : 'unavailable', reason: 'Identity removed from this device'};
       if (body.email.startsWith('tester@')) return {action: 'completed'};
@@ -87,9 +90,17 @@ try {
     return route.fulfill({status: 404, body: ''});
   });
   const resume = () => page.getByRole('button', {name: /^Resume email setup: alice@/});
+  async function acceptTerms() {
+    const agreement = page.locator('#onboarding-accept-mailbox-terms');
+    await expect(agreement).not.toBeChecked();
+    await expect(page.locator('#onboarding-publication-next')).toBeDisabled();
+    await expect(page.getByRole('link', {name: 'PQPost Mailbox Terms'})).toHaveAttribute('href', `https://pqpost.com/mailbox-terms/v${termsVersion}`);
+    await agreement.check();
+  }
   async function choosePublication(publication) {
     await expect(page.locator('#onboarding-publication-next')).toBeDisabled();
     await page.locator(`[name="onboarding-email-publication"][value="${publication}"]`).check();
+    await acceptTerms();
     await page.click('#onboarding-publication-next');
   }
   async function unlock() {
@@ -126,6 +137,7 @@ try {
   assert.equal(JSON.parse(checkpoint[0][1]).orderId, orderId);
   assert.equal(JSON.parse(checkpoint[0][1]).emailPublication, 'opaque');
   assert.equal(JSON.parse(checkpoint[0][1]).publicationNoticeVersion, noticeVersion);
+  assert.equal(JSON.parse(checkpoint[0][1]).acceptedMailboxTermsVersion, termsVersion);
   assert.equal(JSON.stringify(checkpoint).includes('identity-secret'), false);
 
   // Leaving during payment and returning to the same order after a full reload.
@@ -147,17 +159,14 @@ try {
   // Payment on another device, a transient provisioning failure, then retry.
   status = 'confirmed';
   signupFails = true;
-  await page.evaluate((key) => {
-    const old = JSON.parse(localStorage.getItem(key));
-    delete old.publicationNoticeVersion;
-    localStorage.setItem(key, JSON.stringify(old));
-  }, checkpoint[0][0]);
+  termsVersion = '2';
   await reload();
   const publications = calls.filter(c => c.path === '/publish').length;
   await resume().click();
   await expect(page.locator('#onboarding-publication-notice')).toBeVisible();
   await expect(page.locator('[name="onboarding-email-publication"][value="opaque"]')).toBeChecked();
   assert.equal(calls.filter(c => c.path === '/publish').length, publications);
+  await acceptTerms();
   await page.getByRole('button', {name: 'Agree to publication'}).click();
   await unlock();
   await expect(page.locator('#onboarding-create-error')).toContainText('Temporary mailbox failure');
@@ -169,6 +178,7 @@ try {
   assert.equal(calls.filter(c => c.path === '/mail/ebp-payment/order').length, 1);
   assert(calls.filter(c => c.path === '/mail/ebp-signup').every(c => c.body.emailPublication === 'opaque'));
   assert(calls.filter(c => c.path === '/mail/ebp-signup').every(c => c.body.publicationNoticeVersion === noticeVersion));
+  assert(calls.filter(c => c.path === '/mail/ebp-signup').every(c => c.body.acceptedMailboxTermsVersion === termsVersion));
 
   // Completion also removes the visible resume entry when setup is reopened.
   await page.click('#onboarding-open-inbox');

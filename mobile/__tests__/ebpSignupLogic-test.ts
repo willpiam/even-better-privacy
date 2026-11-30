@@ -51,6 +51,13 @@ describe('ebpSignupLogic', () => {
     expect(parseSignupConfig('nope')).toEqual({enabled: false});
   });
 
+  test('mailbox terms use the canonical versioned URL', () => {
+    expect(parseSignupConfig({...ENABLED, mailboxTermsVersion: '1'})).toEqual({
+      ...ENABLED, mailboxTerms: {version: '1', url: 'https://pqpost.com/mailbox-terms/v1'},
+    });
+    expect(parseSignupConfig({...ENABLED, mailboxTermsVersion: 'https://example.test'})).toEqual({enabled: false});
+  });
+
   test('buildMailAddress lowercases', () => {
     expect(buildMailAddress(' Alice ', 'PQPost.test')).toBe('alice@pqpost.test');
   });
@@ -64,6 +71,7 @@ describe('ebpSignupLogic', () => {
         detailProof: 'deadbeef',
         emailPublication: 'opaque',
         publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
+        acceptedMailboxTermsVersion: '1',
       }),
     );
     expect(body).toEqual({
@@ -73,6 +81,7 @@ describe('ebpSignupLogic', () => {
       detailProof: 'deadbeef',
       emailPublication: 'opaque',
       publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
+      acceptedMailboxTermsVersion: '1',
     });
   });
 

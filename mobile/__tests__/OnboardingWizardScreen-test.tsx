@@ -5,6 +5,7 @@ import OnboardingWizardScreen from '../src/screens/OnboardingWizardScreen';
 import AppButton from '../src/components/AppButton';
 import TextField from '../src/components/TextField';
 import {getMailTestMode} from '../src/services/settings';
+import {publishIdentity} from '../src/services/publish';
 import {
   checkEbpUsername,
   createTestPaymentOrder,
@@ -205,6 +206,31 @@ it('creates long test names without payment assets or checkout', async () => {
   expect(fetchTestPaymentAssets).not.toHaveBeenCalled();
   expect(createTestPaymentOrder).not.toHaveBeenCalled();
   expect(fetchPaymentOrderStatus).not.toHaveBeenCalled();
+});
+
+it('requires eligibility and agreement to the current terms before publishing for a new mailbox', async () => {
+  const mailboxTerms = {version: '1', url: 'https://pqpost.com/mailbox-terms/v1'};
+  jest.mocked(fetchEbpSignupConfig).mockResolvedValue({...config(false), mailboxTerms});
+  await mount();
+  await enterUsername('longusername');
+  await press('onboarding-address-next');
+  await act(async () => {
+    tree.root.findAllByProps({testID: 'onboarding-email-publication-opaque'})[0].props.onPress();
+  });
+  const next = button('onboarding-publication-next');
+  const agreement = tree.root.findAllByProps({testID: 'onboarding-accept-mailbox-terms'})[0];
+  expect(agreement.props.value).toBe(false);
+  expect(next.props.disabled).toBe(true);
+  await act(async () => next.props.onPress());
+  expect(publishIdentity).not.toHaveBeenCalled();
+  expect(signupEbpMailbox).not.toHaveBeenCalled();
+  await act(async () => agreement.props.onValueChange(true));
+  await press('onboarding-publication-next');
+  await act(async () => field('onboarding-unlock-password').props.onChangeText('secret'));
+  await press('onboarding-unlock-next');
+  expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({
+    emailPublication: 'opaque', acceptedMailboxTermsVersion: mailboxTerms.version,
+  }));
 });
 
 it('completes the payment flow for a short test name before creating its mailbox', async () => {

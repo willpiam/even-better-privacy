@@ -21,6 +21,8 @@ const wizard = {
   usernameOk: false,
   emailPublication: null,
   publicationNoticeVersion: undefined,
+  mailboxTerms: undefined,
+  acceptedMailboxTermsVersion: undefined,
   savedEmailPublication: undefined,
   password: "",
   mnemonic: "",
@@ -42,6 +44,14 @@ function serverUrl() {
   return state.server || DEFAULT_SERVER_URL;
 }
 
+function mailboxTermsAccepted() {
+  return !wizard.mailboxTerms || wizard.acceptedMailboxTermsVersion === wizard.mailboxTerms.version;
+}
+
+function syncPublicationNext() {
+  $("onboarding-publication-next").disabled = !wizard.emailPublication || !mailboxTermsAccepted();
+}
+
 function showStep(step) {
   modal.querySelectorAll(".onboarding-step").forEach((el) => {
     el.classList.toggle("active", el.dataset.step === step);
@@ -58,7 +68,12 @@ function showStep(step) {
       input.disabled = wizard.resuming && Boolean(wizard.savedEmailPublication);
     }
     $("onboarding-privacy-policy").hidden = wizard.domain !== "pqpost.com" && wizard.domain !== "test.pqpost.com";
-    $("onboarding-publication-next").disabled = !wizard.emailPublication;
+    $("onboarding-mailbox-terms").hidden = !wizard.mailboxTerms;
+    if (wizard.mailboxTerms) {
+      $("onboarding-mailbox-terms-link").href = wizard.mailboxTerms.url;
+      $("onboarding-accept-mailbox-terms").checked = mailboxTermsAccepted();
+    }
+    syncPublicationNext();
   }
   const focusTarget = {
     address: "onboarding-username",
@@ -99,6 +114,7 @@ function resetWizard() {
     usernameOk: false,
     emailPublication: null,
     publicationNoticeVersion: undefined,
+    acceptedMailboxTermsVersion: undefined,
     savedEmailPublication: undefined,
     password: "",
     mnemonic: "",
@@ -136,6 +152,7 @@ export async function openOnboarding() {
   resetWizard();
   wizard.server = serverUrl();
   wizard.domain = "";
+  wizard.mailboxTerms = undefined;
   showStep("welcome");
   syncUseCurrentButton(false);
   modal.classList.add("active");
@@ -152,6 +169,7 @@ export async function openOnboarding() {
       return;
     }
     wizard.domain = config.domain;
+    wizard.mailboxTerms = config.mailboxTerms;
     $("onboarding-domain").textContent = `@${config.domain}`;
     startBtn.disabled = false;
     syncUseCurrentButton(true);
@@ -165,7 +183,10 @@ export async function openOnboarding() {
 
 function signupCheckpoint() {
   const {server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion} = wizard;
-  return {server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion};
+  return {
+    server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion,
+    acceptedMailboxTermsVersion: wizard.acceptedMailboxTermsVersion,
+  };
 }
 
 async function renderPendingSignups() {
@@ -219,10 +240,11 @@ async function renderPendingSignups() {
             published: false, paid: true, password: "", mnemonic: "", resuming: true,
             emailPublication: signup.emailPublication ?? null,
             publicationNoticeVersion: signup.publicationNoticeVersion,
+            acceptedMailboxTermsVersion: signup.acceptedMailboxTermsVersion,
             savedEmailPublication: signup.emailPublication,
           });
           if (action === "restore") await restoreAccess();
-          else if (!wizard.emailPublication || wizard.publicationNoticeVersion !== publicationNoticeVersion) showStep("publication");
+          else if (!wizard.emailPublication || wizard.publicationNoticeVersion !== publicationNoticeVersion || !mailboxTermsAccepted()) showStep("publication");
           else await runCreate();
         });
       }
@@ -512,6 +534,7 @@ async function signupMailbox() {
       server: wizard.server,
       emailPublication: wizard.emailPublication,
       publicationNoticeVersion: wizard.publicationNoticeVersion,
+      acceptedMailboxTermsVersion: wizard.mailboxTerms ? wizard.acceptedMailboxTermsVersion : undefined,
     }),
   });
 }
@@ -556,6 +579,16 @@ async function runCreateSteps() {
   $("onboarding-create-error").textContent = "";
   $("onboarding-retry").style.display = "none";
   try {
+    const config = await api(`/mail/ebp-signup/config?server=${encodeURIComponent(wizard.server)}`);
+    if (!config?.enabled || config.domain !== wizard.domain) {
+      throw new Error("The key server no longer offers this signup domain.");
+    }
+    wizard.mailboxTerms = config.mailboxTerms;
+    if (!mailboxTermsAccepted()) {
+      wizard.acceptedMailboxTermsVersion = undefined;
+      showStep("publication");
+      return;
+    }
     if (!wizard.identityCreated) {
       await runTask("keys", createIdentity);
       wizard.identityCreated = true;
@@ -766,6 +799,7 @@ export function initOnboarding({ navigateTo }) {
   $("onboarding-username").addEventListener("input", onUsernameInput);
   const afterAddress = () => {
     if (!wizard.usernameOk) return;
+    wizard.acceptedMailboxTermsVersion = undefined;
     showStep("publication");
   };
   $("onboarding-username").addEventListener("keydown", (e) => {
@@ -775,11 +809,15 @@ export function initOnboarding({ navigateTo }) {
   modal.querySelectorAll('[name="onboarding-email-publication"]').forEach((input) => {
     input.addEventListener("change", () => {
       wizard.emailPublication = input.value;
-      $("onboarding-publication-next").disabled = false;
+      syncPublicationNext();
     });
   });
+  $("onboarding-accept-mailbox-terms").addEventListener("change", (event) => {
+    wizard.acceptedMailboxTermsVersion = event.target.checked ? wizard.mailboxTerms?.version : undefined;
+    syncPublicationNext();
+  });
   $("onboarding-publication-next").addEventListener("click", () => {
-    if (!wizard.emailPublication) return;
+    if (!wizard.emailPublication || !mailboxTermsAccepted()) return;
     wizard.publicationNoticeVersion = publicationNoticeVersion;
     if (wizard.useExistingIdentity || wizard.identityCreated) void runCreate();
     else showStep("password");

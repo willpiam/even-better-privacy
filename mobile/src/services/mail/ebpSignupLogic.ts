@@ -1,5 +1,6 @@
 import {validateMailUsername, type MailUsernameCheck} from '../../../../common/MailUsername';
 import type {EmailPublication} from '../../../../common/EmailDetails';
+import {parseMailboxTerms, type MailboxTerms} from '../../../../common/MailboxTerms';
 import {DEFAULT_MAIL_ACCOUNT, type MailAccountRecord} from './types';
 
 export {validateMailUsername};
@@ -9,7 +10,7 @@ export type MailEndpoint = {host: string; port: number; secure: boolean};
 
 export type EbpSignupConfig =
   | {enabled: false}
-  | {enabled: true; domain: string; imap: MailEndpoint; smtp: MailEndpoint};
+  | {enabled: true; domain: string; imap: MailEndpoint; smtp: MailEndpoint; mailboxTerms?: MailboxTerms};
 
 export type EbpSignupResult = {
   email: string;
@@ -41,7 +42,9 @@ export function parseSignupConfig(body: unknown): EbpSignupConfig {
   if (b.enabled !== true || typeof b.domain !== 'string' || !b.domain || !imap || !smtp) {
     return {enabled: false};
   }
-  return {enabled: true, domain: b.domain, imap, smtp};
+  const mailboxTerms = parseMailboxTerms(b.mailboxTermsVersion);
+  if (b.mailboxTermsVersion !== undefined && !mailboxTerms) return {enabled: false};
+  return {enabled: true, domain: b.domain, imap, smtp, ...(mailboxTerms && {mailboxTerms})};
 }
 
 export function buildMailAddress(username: string, domain: string): string {
@@ -55,6 +58,7 @@ export function buildSignupRequest(params: {
   detailProof: string;
   emailPublication?: EmailPublication;
   publicationNoticeVersion?: string;
+  acceptedMailboxTermsVersion?: string;
 }): string {
   return JSON.stringify({
     fingerprint: params.fingerprint,
@@ -63,6 +67,7 @@ export function buildSignupRequest(params: {
     detailProof: params.detailProof,
     emailPublication: params.emailPublication,
     publicationNoticeVersion: params.publicationNoticeVersion,
+    acceptedMailboxTermsVersion: params.acceptedMailboxTermsVersion,
   });
 }
 
