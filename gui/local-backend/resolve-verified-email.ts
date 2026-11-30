@@ -99,7 +99,7 @@ function toExternal(identity: IdentityPayload, fingerprint: string): ExternalIde
     ...(identity as ExternalIdentity),
     fingerprint: identity.fingerprint || fingerprint,
     signingKeyType: identity.signingKeyType === "sphincs" ? "sphincs" : "dilithium",
-    encryptionKeyType: "kyber",
+    encryptionKeyType: identity.encryptionKeyType === "hqc" ? "hqc" : "kyber",
     signingKey: typeof identity.signingKey === "string" ? identity.signingKey : "",
     encryptionKey: typeof identity.encryptionKey === "string" ? identity.encryptionKey : "",
     signingKeyDetails: identity.signingKeyDetails ?? { variant: "ml_dsa87" },

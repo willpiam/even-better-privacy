@@ -19,7 +19,7 @@ tags:
 
 ## Status in EBP
 
-**Not implemented.** EBP confidentiality workflows use **ML-KEM-1024** exclusively. No HQC code, parameter profiles, or identity HRPs exist in the repository.
+EBP supports **HQC-5 v5.1** behind an experimental setting. Its fingerprints use `ebp_testdh` for ML-DSA and `ebp_testsh` for SLH-DSA. ML-KEM-1024 is the default KEM. [HQC specification](https://pqc-hqc.org/doc/hqc_specifications_v5.1.pdf)
 
 ## NIST role and timeline
 
@@ -34,13 +34,13 @@ tags:
 
 ## Why a second KEM matters (standards context)
 
-NIST's stated goal is **cryptographic diversity** for confidentiality: if future cryptanalysis or quantum advances undermine lattice KEMs, a code-based backup standard can still protect new encapsulations. This parallels EBP's dual **signing** options ([[ml-dsa]] lattice vs [[slh-dsa]] hash-only), but at the **encryption** layer NIST is standardizing two KEM families while EBP currently deploys only one.
+NIST's stated goal is **cryptographic diversity** for confidentiality. A code-based standard gives applications an independent option if future cryptanalysis undermines lattice KEMs. EBP offers a similar choice between [[ml-dsa]] and [[slh-dsa]] for signing.
 
 ## Relationship to ML-KEM
 
 Both algorithms are **KEMs**—they establish a shared secret for downstream symmetric encryption (in EBP, AES-256-GCM after encapsulation). NIST draft guidance on KEM definitions and secure use appears in SP 800-227 ([[source-nist-hqc-fifth-pq-encryption]] cites the March 2025 draft).
 
-If EBP ever adopted HQC, integration would likely follow the same encapsulate → AES-GCM pattern as [[ml-kem]], but would require new parameter sizes, fingerprint leaf hashing rules, and cross-language test vectors once a FIPS is published. **Unclear from the announcement** which HQC parameter set(s) the future standard will mandate.
+EBP uses the existing encapsulation and AES-GCM envelope for HQC-5. An envelope can carry both HQC and ML-KEM recipients, with each wrapped key using its recipient's KEM.
 
 ## Related Pages
 

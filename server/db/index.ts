@@ -42,7 +42,7 @@ export async function initDb(path: string): Promise<DatabaseAdapter> {
 export async function insertIdentity(db: DatabaseAdapter, record: {
   fingerprint: string;
   signingKeyType: "dilithium" | "sphincs";
-  encryptionKeyType: "kyber";
+  encryptionKeyType: IdentityRow["encryption_key_type"];
   signingKey: string;
   encryptionKey: string;
   signingKeyDetails: Record<string, unknown> | null;
@@ -1001,7 +1001,7 @@ export async function markDetailVerified(
 export type SearchResult = {
   fingerprint: string;
   signing_key_type: "dilithium" | "sphincs";
-  encryption_key_type: "kyber";
+  encryption_key_type: IdentityRow["encryption_key_type"];
   created_at: number;
 };
 
@@ -1055,7 +1055,7 @@ export async function searchIdentities(
     results.push({
       fingerprint: fp,
       signing_key_type: skt as "dilithium" | "sphincs",
-      encryption_key_type: ekt as "kyber",
+      encryption_key_type: ekt as IdentityRow["encryption_key_type"],
       created_at: coerceNumber(created_at) ?? 0,
     });
   }

@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const built = await build({
   absWorkingDir: root,
   stdin: {
-    contents: `export {Identity} from '../core/Identity'; export {parseEbpPayloadInput} from '../core/PayloadInput'; export {cryptoSource, cryptoScript} from './src/services/mail/mailCryptoDocument';`,
+    contents: `export {Identity} from '../core/Identity'; export {setExperimentalHqcEnabled} from '../core/Hqc'; export {parseEbpPayloadInput} from '../core/PayloadInput'; export {cryptoSource, cryptoScript} from './src/services/mail/mailCryptoDocument';`,
     resolveDir: root,
   },
   bundle: true,
@@ -41,7 +41,7 @@ runInNewContext(built.outputFiles[0].text, {
   atob,
   console,
 });
-const {Identity, parseEbpPayloadInput, cryptoSource, cryptoScript} =
+const {Identity, setExperimentalHqcEnabled, parseEbpPayloadInput, cryptoSource, cryptoScript} =
   module.exports;
 const sender = new Identity('dilithium', 'kyber');
 const recipient = new Identity('dilithium', 'kyber');
@@ -103,7 +103,25 @@ try {
     }
   }
   await page.evaluate(cryptoScript({...input, key: Array(32).fill(0)}));
-  assert.ok(await page.evaluate(() => window.messages.some(m => m.error)));
+  await page.waitForFunction(() => window.messages.some(m => m.error));
+
+  await setExperimentalHqcEnabled(true);
+  const hqc = new Identity('dilithium', 'hqc');
+  const mixed = {...input, contacts: [recipient.summary, hqc.summary]};
+  await page.evaluate(() => { window.messages = []; });
+  await page.evaluate(cryptoScript(mixed));
+  await page.waitForFunction(() => window.messages.some(m => /Enable experimental HQC/.test(m.error)));
+  await page.evaluate(() => { window.messages = []; });
+  await page.evaluate(cryptoScript({...mixed, experimentalHqc: true}));
+  await page.waitForFunction(() => window.messages.some(m => m.result || m.error));
+  const mixedResult = await page.evaluate(() => window.messages.find(m => m.result || m.error));
+  assert.ok(mixedResult.result, JSON.stringify(mixedResult));
+  const mixedPayload = parseEbpPayloadInput(mixedResult.result.armor);
+  for (const identity of [recipient, hqc]) {
+    const decrypted = identity.decryptAndVerifyMulti(mixedPayload, sender.summary);
+    assert.equal(decrypted.message, message);
+    assert.equal(decrypted.verified, true);
+  }
   assert.equal(
     await page.evaluate(async () => {
       try {

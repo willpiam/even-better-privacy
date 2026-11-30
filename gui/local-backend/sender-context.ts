@@ -32,7 +32,7 @@ export async function tryResolveSenderForCtx(
             signingKeyType: data.signingKeyType === "sphincs"
               ? "sphincs"
               : "dilithium",
-            encryptionKeyType: "kyber",
+            encryptionKeyType: data.encryptionKeyType === "hqc" ? "hqc" : "kyber",
             signingKey: data.signingKey,
             encryptionKey: data.encryptionKey,
             signingKeyDetails: (data.signingKeyDetails as ExternalIdentity[

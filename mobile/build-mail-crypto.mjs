@@ -2,6 +2,7 @@ import {build} from 'esbuild';
 import {readFile, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('.', import.meta.url));
+const hqcLicense = await readFile(new URL('node_modules/@webpqc/hqc/LICENSE', import.meta.url), 'utf8');
 const result = await build({
   absWorkingDir: root,
   entryPoints: ['src/services/mail/mailCryptoEntry.ts'],
@@ -11,6 +12,7 @@ const result = await build({
   target: ['es2020'],
   minify: true,
   legalComments: 'inline',
+  banner: {js: `/*!\n${hqcLicense.trimEnd()}\n*/`},
   write: false,
   nodePaths: [root + 'node_modules'],
   plugins: [

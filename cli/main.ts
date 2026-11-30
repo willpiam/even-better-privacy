@@ -3,7 +3,8 @@
 import { parseArgs } from "@std/cli/parse-args";
 import { PROTOCOL_VERSION } from "../core/version.ts";
 import { COMPONENT_VERSIONS } from "../app-version.ts";
-import { getContext } from "./utils.ts";
+import { getContext, updateState } from "./utils.ts";
+import { setExperimentalHqcEnabled } from "../core/Hqc.ts";
 
 import {
   cmdExportPublic,
@@ -120,7 +121,7 @@ USAGE:
 COMMANDS:
   generate [name]       Generate a new identity (default: identity)
     --signing <type>    Signing key type: dilithium (default) or sphincs
-    --encryption <type> Encryption key type: kyber (default)
+    --encryption <type> Encryption key type: kyber (default) or hqc (experimental)
     --force             Overwrite existing identity
     --revocation-cert   Generate an emergency revocation certificate
     --revocation-output <file>  Save emergency certificate to file
@@ -128,6 +129,7 @@ COMMANDS:
   identities            List available identities (marks current)
   use <name>            Switch to an existing identity
   details               Show fingerprint, key types, and attached details
+  settings hqc on|off   Enable or disable experimental HQC-5
 
   hd generate-mnemonic  Generate an ebp-hd-v1 mnemonic using BIP39 English words
     --strength <bits>   Entropy bits: 128, 160, 192, 224, or 256
@@ -139,7 +141,7 @@ COMMANDS:
     --revocation-output <file>  Save emergency certificate to file
   hd new-identity <name>  Derive the next account identity
     --account <n>       Account/persona number (default: 0)
-    --profile <type>    dilithium (default) or sphincs
+    --profile <type>    dilithium (default), sphincs, dilithium-hqc, or sphincs-hqc
     --change <type>     external (default) or internal
     --revocation-cert   Print an emergency revocation certificate
     --revocation-output <file>  Save emergency certificate to file
@@ -312,6 +314,19 @@ async function main(): Promise<void> {
 
   const command = args._[0] as string;
   args._ = args._.slice(1); // Remove command from args
+  if (command === "settings") {
+    const [setting, value, ...rest] = args._;
+    if (setting !== "hqc" || (value !== "on" && value !== "off") || rest.length) {
+      console.error("Usage: ebp settings hqc on|off");
+      Deno.exit(1);
+    }
+    const enabled = value === "on";
+    await setExperimentalHqcEnabled(enabled);
+    await updateState(ctx.identityDir, { experimentalHqc: enabled });
+    console.log(`Experimental HQC ${enabled ? "enabled" : "disabled"}.`);
+    return;
+  }
+  await setExperimentalHqcEnabled(ctx.experimentalHqc === true);
 
   switch (command) {
     case "generate":

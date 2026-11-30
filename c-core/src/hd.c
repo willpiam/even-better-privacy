@@ -9,6 +9,8 @@
 #include <utf8proc.h>
 #include <jansson.h>
 
+static const char *const profile_names[] = { "dilithium", "sphincs", "dilithium-hqc", "sphincs-hqc" };
+
 static int hkdf_sha512(const uint8_t *key, size_t key_len, const uint8_t *salt, size_t salt_len,
                        const char *info, uint8_t *out, size_t out_len) {
     EVP_PKEY_CTX *ctx = NULL; size_t n = out_len; int ok = 0;
@@ -38,12 +40,15 @@ int ebp_hd_child(const uint8_t parent[64], uint32_t index, uint32_t depth, uint8
     ok = hkdf_sha512(input, sizeof(input), parent + 32, 32, info, node, 64);
     OPENSSL_cleanse(input, sizeof(input)); return ok;
 }
-int ebp_hd_identity_seeds(const uint8_t node[64], int sphincs, uint8_t *sign_seed, size_t sign_len, uint8_t kem_seed[64]) {
-    const char *info;
-    if (!node || !sign_seed || !kem_seed || (sphincs != 0 && sphincs != 1) || sign_len != (sphincs ? 96u : 32u)) return 0;
-    info = sphincs ? "ebp-hd-v1:leaf:sphincs:sign-seed" : "ebp-hd-v1:leaf:dilithium:sign-seed";
-    if (!hkdf_sha512(node, 32, node + 32, 32, info, sign_seed, sign_len) ||
-        !hkdf_sha512(node, 32, node + 32, 32, "ebp-hd-v1:leaf:kyber:kem-seed", kem_seed, 64)) {
+int ebp_hd_identity_seeds(const uint8_t node[64], int profile, uint8_t *sign_seed, size_t sign_len, uint8_t kem_seed[64]) {
+    char sign_info[64];
+    if (!node || !sign_seed || !kem_seed || profile < 0 || profile > 3 || sign_len != ((profile & 1) ? 96u : 32u)) return 0;
+    int hqc = profile >= 2;
+    snprintf(sign_info, sizeof(sign_info), "ebp-hd-v1:leaf:%s:sign-seed", profile_names[profile]);
+    const char *kem_info = hqc ? "ebp-hd-v1:leaf:hqc-5-v5.1:kem-seed" : "ebp-hd-v1:leaf:kyber:kem-seed";
+    memset(kem_seed, 0, 64);
+    if (!hkdf_sha512(node, 32, node + 32, 32, sign_info, sign_seed, sign_len) ||
+        !hkdf_sha512(node, 32, node + 32, 32, kem_info, kem_seed, hqc ? EBP_HQC_5_SEED_LENGTH : 64)) {
         OPENSSL_cleanse(sign_seed, sign_len); OPENSSL_cleanse(kem_seed, 64); return 0;
     }
     return 1;
@@ -76,9 +81,13 @@ static int segment(const uint8_t *text, size_t len, size_t position, uint32_t *i
         if (bare!=3 || memcmp(text,"ebp",3)!=0 || !*hardened) return 0;
         *index=0x454250u; return 1;
     }
-    if (position==1 && ((bare==9 && memcmp(text,"dilithium",9)==0) || (bare==7 && memcmp(text,"sphincs",7)==0))) {
-        if (!*hardened) return 0;
-        *index=bare==9?0u:1u; return 1;
+    if (position==1) {
+        for (uint32_t i = 0; i < 4; i++) {
+            if (bare == strlen(profile_names[i]) && !memcmp(text,profile_names[i],bare)) {
+                if (!*hardened) return 0;
+                *index=i; return 1;
+            }
+        }
     }
     for (size_t i=0; i<bare; i++) {
         unsigned digit;
@@ -88,7 +97,7 @@ static int segment(const uint8_t *text, size_t len, size_t position, uint32_t *i
         value=value*10u+digit;
     }
     if (position==2 && !*hardened) return 0;
-    if ((position==1 || position==3) && value>1) return 0;
+    if ((position==1 && (value>3 || (value>=2 && !*hardened))) || (position==3 && value>1)) return 0;
     *index=value; return 1;
 }
 int ebp_hd_parse_path(const uint8_t *path, size_t path_len, ebp_hd_path *parsed) {
@@ -106,12 +115,12 @@ int ebp_hd_parse_path(const uint8_t *path, size_t path_len, ebp_hd_path *parsed)
     }
     return count==5;
 }
-int ebp_hd_format_path(int sphincs, uint32_t account, int change, uint32_t index, uint8_t **out, size_t *out_len) {
+int ebp_hd_format_path(int profile, uint32_t account, int change, uint32_t index, uint8_t **out, size_t *out_len) {
     char path[96]; int n; uint8_t *copy;
     if (!out || !out_len) return 0;
     *out=NULL; *out_len=0;
-    if ((sphincs!=0 && sphincs!=1) || (change!=0 && change!=1) || account>=0x80000000u || index>=0x80000000u) return 0;
-    n=snprintf(path,sizeof(path),"m/ebp'/%s'/%u'/%d/%u",sphincs?"sphincs":"dilithium",(unsigned)account,change,(unsigned)index);
+    if (profile<0 || profile>3 || (change!=0 && change!=1) || account>=0x80000000u || index>=0x80000000u) return 0;
+    n=snprintf(path,sizeof(path),"m/ebp'/%s'/%u'/%d/%u",profile_names[profile],(unsigned)account,change,(unsigned)index);
     if (n<0 || (size_t)n>=sizeof(path) || !(copy=malloc((size_t)n))) return 0;
     memcpy(copy,path,(size_t)n); *out=copy; *out_len=(size_t)n; return 1;
 }
@@ -121,7 +130,7 @@ int ebp_hd_provenance(const uint8_t *path, size_t path_len, uint8_t **out, size_
     *out=NULL; *out_len=0;
     if (!ebp_hd_parse_path(path,path_len,&p)) return 0;
     obj=json_pack("{s:s,s:s,s:I,s:s,s:I}","version","ebp-hd-v1",
-                  "profile",p.indices[1]?"sphincs":"dilithium","account",(json_int_t)p.indices[2],
+                  "profile",profile_names[p.indices[1]],"account",(json_int_t)p.indices[2],
                   "change",p.indices[3]?"internal":"external","index",(json_int_t)p.indices[4]);
     if (!obj || json_object_set_new(obj,"path",json_stringn((const char *)path+p.normalized_offset,p.normalized_len))!=0 ||
         !(text=json_dumps(obj,JSON_COMPACT))) goto done;

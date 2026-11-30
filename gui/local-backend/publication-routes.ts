@@ -372,7 +372,7 @@ export async function handlePublicationRoutes(
     const signingKeyType = b?.signingKeyType === "sphincs"
       ? "sphincs" as const
       : "dilithium" as const;
-    const encryptionKeyType = "kyber" as const;
+    const encryptionKeyType = b?.encryptionKeyType === "hqc" ? "hqc" : "kyber";
 
     const details = { ...(b?.details ?? {}) };
     const detailsMeta = { ...(b?.detailsMeta ?? {}) };

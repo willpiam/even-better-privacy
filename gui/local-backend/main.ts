@@ -4,6 +4,8 @@ import { loadSync } from "std/dotenv";
 import { handleRequest } from "./routes.ts";
 import { initSecurity, getTokenPersistPath } from "./security.ts";
 import { startUnlockSweeper } from "./unlock-session.ts";
+import { getContext } from "../../cli/utils.ts";
+import { setExperimentalHqcEnabled } from "../../core/Hqc.ts";
 
 let envLoaded = false;
 function loadEnvOnce(): void {
@@ -36,6 +38,12 @@ const HOST = Deno.env.get("GUI_BACKEND_HOST") ?? "127.0.0.1";
 const PORT = Number(Deno.env.get("GUI_BACKEND_PORT") ?? "8787");
 
 await initSecurity({ host: HOST, port: PORT });
+try {
+	const settings = await getContext();
+	await setExperimentalHqcEnabled(settings.experimentalHqc === true);
+} catch (error) {
+	console.warn("Could not load experimental HQC setting", error);
+}
 const tokenPath = getTokenPersistPath();
 if (tokenPath) {
 	console.log(`EBP GUI local backend CSRF token written to ${tokenPath}`);

@@ -1,4 +1,5 @@
-import React, {useState} from 'react';
+import React, {useCallback, useState} from 'react';
+import {useFocusEffect} from '@react-navigation/native';
 import {Alert, StyleSheet, Switch, Text, View} from 'react-native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {IdentitiesStackParamList} from '../navigation/AppNavigator';
@@ -15,6 +16,8 @@ import {
 } from '../services/mail/ebpSignup';
 import {managedMailboxRestoreHint} from '../services/mail/ebpSignupLogic';
 import type {HdChange, HdProfile} from '../ebpCore';
+import {isExperimentalHqcEnabled} from '../../../core/Hqc';
+import {hdEncryptionKeyType, hdSigningKeyType} from '../../../core/HdPath';
 
 async function managedMailboxHint(fingerprint: string): Promise<string> {
   const server = await getServerUrl();
@@ -56,6 +59,14 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState('Working…');
+  const [experimentalHqc, setExperimentalHqc] = useState(isExperimentalHqcEnabled);
+  useFocusEffect(useCallback(() => {
+    const enabled = isExperimentalHqcEnabled();
+    setExperimentalHqc(enabled);
+    if (!enabled) setProfile(hdSigningKeyType);
+  }, []));
+  const signingProfile = hdSigningKeyType(profile);
+  const encryptionType = hdEncryptionKeyType(profile);
 
   const onGenerate = () => {
     const next = createHdMnemonic(256);
@@ -242,15 +253,29 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
         onChangeText={setPassword}
         secureTextEntry
       />
-      <SectionTitle>Profile</SectionTitle>
+      <SectionTitle>Signing algorithm</SectionTitle>
       <SegmentedControl
-        value={profile}
-        onChange={v => setProfile(v as HdProfile)}
+        value={signingProfile}
+        onChange={v => setProfile((encryptionType === 'hqc' ? `${v}-hqc` : v) as HdProfile)}
         options={[
           {label: 'ML-DSA', value: 'dilithium'},
           {label: 'SLH-DSA', value: 'sphincs'},
         ]}
       />
+      {experimentalHqc && (
+        <>
+          <SectionTitle>Encryption algorithm</SectionTitle>
+          <SegmentedControl
+            testID="hd-encryption"
+            value={encryptionType}
+            onChange={v => setProfile(v === 'hqc' ? `${signingProfile}-hqc` : signingProfile)}
+            options={[
+              {label: 'ML-KEM-1024', value: 'kyber'},
+              {label: 'HQC-5', value: 'hqc'},
+            ]}
+          />
+        </>
+      )}
       <SectionTitle>Change chain</SectionTitle>
       <Text style={styles.changeHint}>
         Internal/recovery identities are not for publication. Discover uses the

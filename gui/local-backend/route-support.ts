@@ -1,7 +1,7 @@
 import { MAX_ENCRYPTED_FILE_BYTES } from "../../common/FileLimits.ts";
 import { Identity } from "../../core/Identity.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
-import { type HdChange, type HdProfile } from "../../core/HdPath.ts";
+import { isHdProfile, type HdChange, type HdProfile } from "../../core/HdPath.ts";
 import {
   apiUrl,
   type CLIContext,
@@ -144,8 +144,9 @@ export function durationMs(startedAt: number): number {
 }
 
 export function parseHdProfile(value: unknown): HdProfile {
-  if (value === "dilithium" || value === "sphincs") return value;
-  return "dilithium";
+  if (value === undefined || value === null) return "dilithium";
+  if (isHdProfile(value)) return value;
+  throw new HttpError(STATUS.BadRequest, "Invalid HD identity profile");
 }
 
 export function parseHdChange(value: unknown): HdChange {

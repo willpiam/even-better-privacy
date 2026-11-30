@@ -45,7 +45,7 @@ export type StoredContact = {
 export type ServerIdentitySummary = {
   fingerprint: string;
   signingKeyType: 'dilithium' | 'sphincs';
-  encryptionKeyType: 'kyber';
+  encryptionKeyType: ExternalIdentity['encryptionKeyType'];
   details: Record<string, [string, string]>;
   detailsMeta?: Record<string, {verified: boolean; verifiedAt: number | null}>;
   createdAt?: number;

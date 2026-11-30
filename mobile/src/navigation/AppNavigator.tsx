@@ -1,5 +1,7 @@
-import React from 'react';
-import {StatusBar, StyleSheet, View} from 'react-native';
+import React, {useEffect, useState} from 'react';
+import {ActivityIndicator, StatusBar, StyleSheet, View} from 'react-native';
+import {setExperimentalHqcEnabled} from '../../../core/Hqc';
+import {getExperimentalHqc} from '../services/settings';
 import {
   NavigationContainer,
   createNavigationContainerRef,
@@ -455,6 +457,22 @@ function MoreNavigator(): JSX.Element {
 }
 
 export default function AppNavigator(): JSX.Element {
+  const [settingsReady, setSettingsReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void getExperimentalHqc()
+      .then(enabled => {
+        if (active) return setExperimentalHqcEnabled(enabled);
+      })
+      .catch(error => console.error('Could not load experimental HQC setting', error))
+      .finally(() => {
+        if (active) setSettingsReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!settingsReady) return <ActivityIndicator />;
   return (
     <NavigationContainer ref={navigationRef} theme={LightTheme}>
       <StatusBar barStyle="dark-content" />

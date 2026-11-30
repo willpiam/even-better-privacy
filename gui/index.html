@@ -100,6 +100,12 @@
                 <option value="sphincs">SPHINCS+</option>
               </select>
             </label>
+            <label id="gen-encryption-field" hidden>Encryption Algorithm
+              <select id="gen-encryption">
+                <option value="kyber">ML-KEM-1024</option>
+                <option value="hqc">HQC-5 (experimental)</option>
+              </select>
+            </label>
             <label class="inline"><input id="gen-force" type="checkbox" />
               Overwrite if exists</label>
             <div>
@@ -141,10 +147,12 @@
             <label>Name
               <input id="hd-name" type="text" placeholder="work-hd" />
             </label>
-            <label>Signing Profile
+            <label>Identity Profile
               <select id="hd-profile">
                 <option value="dilithium">Dilithium</option>
                 <option value="sphincs">SPHINCS+</option>
+                <option value="dilithium-hqc" data-hqc-profile hidden disabled>Dilithium + HQC-5</option>
+                <option value="sphincs-hqc" data-hqc-profile hidden disabled>SPHINCS+ + HQC-5</option>
               </select>
             </label>
             <label>Account
@@ -1871,6 +1879,11 @@
         </section>
         <section>
           <h3>Identity</h3>
+          <label class="inline">
+            <input id="settings-experimental-hqc" type="checkbox" />
+            Enable experimental HQC-5
+          </label>
+          <p class="small muted">HQC is pending standardization. HQC identities use <code>ebp_test</code> fingerprints.</p>
           <label class="inline">
             <input
               id="settings-enforce-password-policy"

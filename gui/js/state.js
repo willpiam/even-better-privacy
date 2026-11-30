@@ -42,6 +42,7 @@ export const state = {
   mailRenderHtml: false,
   mailIncludePublicKeys: true,
   enforcePasswordPolicy: true,
+  experimentalHqc: false,
   autoLockMinutes: DEFAULT_AUTO_LOCK_MINUTES,
   identityUnlocked: false,
   mailActiveTab: "inbox",

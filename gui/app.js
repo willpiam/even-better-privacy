@@ -38,6 +38,7 @@ import {
   loadPublicIdentityInfo,
   loadServerIdentities,
   renderIdentityDetails,
+  renderHqcSetting,
   renderServerIdentities,
   renderToastLogs,
   setMailLoaders,
@@ -535,7 +536,7 @@ document.getElementById("generate-form").addEventListener(
           body: JSON.stringify({
             name,
             signingType,
-            encryptionType: "kyber",
+            encryptionType: document.getElementById("gen-encryption").value,
             password,
             force,
             enforcePasswordPolicy: state.enforcePasswordPolicy,
@@ -1763,6 +1764,23 @@ document.getElementById("revoke-identity-form").addEventListener(
 // ─────────────────────────────────────────────────────────────────────────────
 
 loadUiPreferences();
+
+const hqcToggle = document.getElementById("settings-experimental-hqc");
+hqcToggle?.addEventListener("change", async () => {
+  hqcToggle.disabled = true;
+  try {
+    const result = await api("/settings/hqc", {
+      method: "POST",
+      body: JSON.stringify({ enabled: hqcToggle.checked }),
+    });
+    state.experimentalHqc = result.experimentalHqc === true;
+  } catch (error) {
+    setStatus(error.message, "error");
+  } finally {
+    renderHqcSetting();
+    hqcToggle.disabled = false;
+  }
+});
 
 const enforcePasswordPolicyToggle = document.getElementById(
   "settings-enforce-password-policy",

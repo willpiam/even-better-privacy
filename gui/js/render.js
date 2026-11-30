@@ -235,6 +235,23 @@ export async function requestEmailVerification(email, btn, path = "email") {
   }
 }
 
+export function renderHqcSetting() {
+  const enabled = state.experimentalHqc;
+  const toggle = document.getElementById("settings-experimental-hqc");
+  if (toggle) toggle.checked = enabled;
+  const encryption = document.getElementById("gen-encryption");
+  const encryptionField = document.getElementById("gen-encryption-field");
+  if (encryptionField) encryptionField.hidden = !enabled;
+  const profile = document.getElementById("hd-profile");
+  for (const option of document.querySelectorAll("[data-hqc-profile]")) {
+    option.hidden = option.disabled = !enabled;
+  }
+  if (!enabled && encryption) encryption.value = "kyber";
+  if (!enabled && profile?.value.endsWith("-hqc")) {
+    profile.value = profile.value.slice(0, -4);
+  }
+}
+
 export function renderContext() {
   ctxCurrent.textContent = state.currentIdentity ?? "-";
   ctxServer.textContent = state.server ?? "(not set)";
@@ -246,6 +263,7 @@ export function renderContext() {
     ctxProtocol.textContent = state.protocolVersion ?? "-";
   }
   renderFingerprint();
+  renderHqcSetting();
   updateWorkspaceIdentity();
 }
 
@@ -888,6 +906,7 @@ export async function loadAll() {
         if (nextIdentity !== state.currentIdentity || nextDir !== state.identityDirLabel) clearMailCache();
         state.currentIdentity = nextIdentity;
         state.server = ctx?.server ?? null;
+        state.experimentalHqc = ctx?.experimentalHqc === true;
         state.identityDirLabel = ctx?.identityDirLabel ?? "";
         state.protocolVersion = ctx?.protocolVersion ?? null;
         state.identities = ids?.identities ?? [];

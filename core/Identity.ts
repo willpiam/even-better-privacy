@@ -5,11 +5,18 @@ import {
 } from "./DetailProof.ts";
 import { parseStrictJson } from "./StrictJson.ts";
 import { externalIdentityFromEmbeddedRecord } from "./EmbeddedIdentity.ts";
-import { AsymmetricEncryptionKey, SigningKey } from "./Keys.ts";
+import {
+  type EncryptionKeyOptions,
+  Key,
+  type SigningKey,
+  type SigningKeyOptions,
+} from "./Keys.ts";
 import { DilithiumSigningKey } from "./Dilithium.ts";
 import { SphincsSigningKey } from "./Sphincs.ts";
 import { KyberEncryptionKey } from "./Kyber.ts";
-import { Key } from "./Keys.ts";
+import { KemEncryptionKey } from "./Kem.ts";
+import { isEncryptionKeyType } from "./KemProfiles.ts";
+import { requireExperimentalHqc } from "./Hqc.ts";
 import type { ExternalIdentity } from "./ExternalIdentity.ts";
 import { AES, DecryptionAuthError, StorageFormatError } from "./AES.ts";
 import { hexToBytes, stringToHex, toHex } from "./Hex.ts";
@@ -41,7 +48,12 @@ import {
   type HdProvenance,
   provenanceFromPath,
 } from "./Hd.ts";
-import type { HdChange, HdProfile } from "./HdPath.ts";
+import {
+  type HdChange,
+  hdEncryptionKeyType,
+  type HdProfile,
+  hdSigningKeyType,
+} from "./HdPath.ts";
 import {
   createRevocationCertificate,
   decodeRevocationCertificate,
@@ -54,12 +66,9 @@ import {
 import { canonicalJsonStringify } from "./CanonicalJson.ts";
 export type { ExternalIdentity } from "./ExternalIdentity.ts";
 
-type SigningKeyOptions = "dilithium" | "sphincs";
-type EncryptionKeyOptions = "kyber";
-
 type IdentityKeys = {
   signingKey: SigningKey;
-  encryptionKey: AsymmetricEncryptionKey;
+  encryptionKey: KemEncryptionKey;
 };
 
 /** Public portion of an identity - safe to store unencrypted */
@@ -199,7 +208,7 @@ function parseIdentityStorageJson(storageData: string): {
       `Unsupported signing key type: ${pub.signingKeyType}`,
     );
   }
-  if (pub.encryptionKeyType !== "kyber") {
+  if (!isEncryptionKeyType(pub.encryptionKeyType)) {
     throw new StorageFormatError(
       `Unsupported encryption key type: ${pub.encryptionKeyType}`,
     );
@@ -241,6 +250,7 @@ function applyPrivateKeysFromJson(
   privateJson: string,
   storageKey?: Uint8Array,
 ): void {
+  if (pub.encryptionKeyType === "hqc") requireExperimentalHqc();
   identity.isPrivateLoaded = true;
   let privateData: IdentityPrivateStorageData;
   try {
@@ -291,21 +301,16 @@ function applyPrivateKeysFromJson(
         );
     }
 
-    switch (pub.encryptionKeyType) {
-      case "kyber":
-        identity.encryptionKey = KyberEncryptionKey.fromJSON(
-          privateData.encryptionKey,
-        );
-        break;
-      default:
-        throw new StorageFormatError(
-          `Unsupported encryption key type: ${pub.encryptionKeyType}`,
-        );
-    }
+    identity.encryptionKey = pub.encryptionKeyType === "kyber"
+      ? KyberEncryptionKey.fromJSON(privateData.encryptionKey)
+      : KemEncryptionKey.deserialize(
+        pub.encryptionKeyType,
+        privateData.encryptionKey,
+      );
     const signing = identity.signingKey as
       | DilithiumSigningKey
       | SphincsSigningKey;
-    const encryption = identity.encryptionKey as KyberEncryptionKey;
+    const encryption = identity.encryptionKey;
     const challenge = "ebp::identity-storage::key-check::v1";
     if (
       signing.variant !== pub.signingKeyDetails.variant ||
@@ -360,25 +365,22 @@ function readPublicOnlyKeys(pub: IdentityPublicData): IdentityKeys {
       );
   }
 
-  switch (pub.encryptionKeyType) {
-    case "kyber":
-      return {
-        signingKey,
-        encryptionKey: KyberEncryptionKey.fromPublicKey(
-          pub.encryptionKey,
-          pub.encryptionKeyDetails.variant,
-        ),
-      };
-    default:
-      throw new StorageFormatError(
-        `Unsupported encryption key type: ${pub.encryptionKeyType}`,
-      );
-  }
+  const variant = pub.encryptionKeyDetails.variant;
+  return {
+    signingKey,
+    encryptionKey: pub.encryptionKeyType === "kyber"
+      ? KyberEncryptionKey.fromPublicKey(pub.encryptionKey, variant)
+      : KemEncryptionKey.publicOnly(
+        pub.encryptionKeyType,
+        pub.encryptionKey,
+        variant,
+      ),
+  };
 }
 
 export class Identity extends Key {
   signingKey: SigningKey;
-  encryptionKey: AsymmetricEncryptionKey;
+  encryptionKey: KemEncryptionKey;
   signingKeyType: SigningKeyOptions;
   encryptionKeyType: EncryptionKeyOptions;
   isPrivateLoaded: boolean;
@@ -395,14 +397,7 @@ export class Identity extends Key {
   hdProvenance?: HdProvenance;
 
   static EncryptFor(recipient: ExternalIdentity, message: string): string {
-    switch (recipient.encryptionKeyType) {
-      case "kyber":
-        return KyberEncryptionKey.EncryptFor(recipient, message);
-      default:
-        throw new Error(
-          `Unsupported encryption key type: ${recipient.encryptionKeyType}`,
-        );
-    }
+    return KemEncryptionKey.forRecipient(recipient).encrypt(message);
   }
 
   static VerifySignature(
@@ -496,6 +491,13 @@ export class Identity extends Key {
     this.isPrivateLoaded = true;
     this.signingKeyType = signingKeyType;
     this.encryptionKeyType = encryptionKeyType;
+    if (
+      !isEncryptionKeyType(encryptionKeyType) ||
+      (options?.keys && options.keys.encryptionKey.type !== encryptionKeyType)
+    ) {
+      throw new Error(`Unsupported encryption key type: ${encryptionKeyType}`);
+    }
+    if (encryptionKeyType === "hqc" && !options?.keys) requireExperimentalHqc();
     switch (signingKeyType) {
       case "dilithium":
         this.signingKey = options?.keys?.signingKey ??
@@ -512,18 +514,10 @@ export class Identity extends Key {
       default:
         throw new Error(`Unsupported signing key type: ${signingKeyType}`);
     }
-    switch (encryptionKeyType) {
-      case "kyber":
-        this.encryptionKey = options?.keys?.encryptionKey ??
-          new KyberEncryptionKey("ml_kem1024", {
-            seed: options?.encryptionSeed,
-          });
-        break;
-      default:
-        throw new Error(
-          `Unsupported encryption key type: ${encryptionKeyType}`,
-        );
-    }
+    this.encryptionKey = options?.keys?.encryptionKey ??
+      (encryptionKeyType === "kyber"
+        ? new KyberEncryptionKey("ml_kem1024", { seed: options?.encryptionSeed })
+        : KemEncryptionKey.create(encryptionKeyType, options?.encryptionSeed));
     this.details = new Map();
     this.revokedDetails = new Map();
     this.revocationCertificate = null;
@@ -531,11 +525,15 @@ export class Identity extends Key {
   }
 
   static fromHdNode(node: HdNode, profile: HdProfile, path: string): Identity {
+    const hdProvenance = provenanceFromPath(path);
+    if (hdProvenance.profile !== profile) {
+      throw new Error("HD profile does not match the derivation path");
+    }
     const seeds = deriveIdentitySeeds(node, profile);
-    return new Identity(profile, "kyber", {
+    return new Identity(hdSigningKeyType(profile), hdEncryptionKeyType(profile), {
       signingSeed: seeds.signingSeed,
       encryptionSeed: seeds.encryptionSeed,
-      hdProvenance: provenanceFromPath(path),
+      hdProvenance,
     });
   }
 
@@ -773,9 +771,6 @@ export class Identity extends Key {
         recipientFingerprints: [],
         attachmentManifest: [],
       };
-    }
-    if (!(this.encryptionKey instanceof KyberEncryptionKey)) {
-      throw new Error("multi-recipient decrypt requires kyber encryption key");
     }
     const contentKey = MultiRecipientCipher.unwrapContentKey(
       recipientEntry,
@@ -1177,22 +1172,13 @@ export class Identity extends Key {
       default:
         throw new Error(`Unsupported signing key type: ${this.signingKeyType}`);
     }
-    switch (this.encryptionKeyType) {
-      case "kyber":
-        summary.encryptionKeyDetails = {
-          variant: (this.encryptionKey as KyberEncryptionKey).variant,
-        };
-        break;
-      default:
-        throw new Error(
-          `Unsupported encryption key type: ${this.encryptionKeyType}`,
-        );
-    }
+    summary.encryptionKeyDetails = { variant: this.encryptionKey.variant };
     return summary as IdentityPublicExport;
   }
 
   static fromJSON(json: string): Identity {
     const data = parseStrictJson(json);
+    if (data.encryptionKeyType === "hqc") requireExperimentalHqc();
     const detailsNonce = readDetailsNonce(data.detailsNonce);
     let signingKey: SigningKey;
     switch (data.signingKeyType) {
@@ -1206,16 +1192,9 @@ export class Identity extends Key {
         throw new Error(`Unsupported signing key type: ${data.signingKeyType}`);
     }
 
-    let encryptionKey: AsymmetricEncryptionKey;
-    switch (data.encryptionKeyType) {
-      case "kyber":
-        encryptionKey = KyberEncryptionKey.fromJSON(data.encryptionKey);
-        break;
-      default:
-        throw new Error(
-          `Unsupported encryption key type: ${data.encryptionKeyType}`,
-        );
-    }
+    const encryptionKey = data.encryptionKeyType === "kyber"
+      ? KyberEncryptionKey.fromJSON(data.encryptionKey)
+      : KemEncryptionKey.deserialize(data.encryptionKeyType, data.encryptionKey);
 
     const i = new Identity(data.signingKeyType, data.encryptionKeyType, {
       keys: { signingKey, encryptionKey },
@@ -1262,7 +1241,7 @@ export class Identity extends Key {
           : (this.signingKey as SphincsSigningKey).variant,
       },
       encryptionKeyDetails: {
-        variant: (this.encryptionKey as KyberEncryptionKey).variant,
+        variant: this.encryptionKey.variant,
       },
       details: Object.fromEntries(this.details),
       detailsNonce: this.detailsNonce,

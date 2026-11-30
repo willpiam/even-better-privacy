@@ -151,6 +151,40 @@ async function expectServerIdentitiesNotContains(
   await expect(page.locator("#server-identities-list")).not.toContainText(text);
 }
 
+test("experimental HQC settings enable test identities and survive a reload", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("ebp.onboarding.dismissed", "1"));
+  await page.route("**/api/v1/mail/ebp-signup/config?**", route => route.fulfill({
+    json: { enabled: false },
+  }));
+  await page.goto("/#settings");
+  await expandSection(page, "Identity");
+  const toggle = page.locator("#settings-experimental-hqc");
+  await expect(toggle).not.toBeChecked();
+  const update = page.waitForResponse(res => res.url().endsWith("/settings/hqc") && res.ok());
+  await toggle.check();
+  await update;
+  try {
+    await page.reload();
+    await expandSection(page, "Identity");
+    await expect(toggle).toBeChecked();
+    await page.locator('[data-page="identities"]').click();
+    await expandSection(page, "Create New Identity");
+    await page.locator("#gen-encryption").selectOption("hqc");
+    const name = `e2e-hqc-${Date.now()}`;
+    await page.locator("#gen-name").fill(name);
+    await page.getByRole("button", { name: "Generate Identity", exact: true }).click();
+    await submitPassword(page);
+    await expect(page.locator("#identity-list")).toContainText(name);
+    await expect(page.locator("#ctx-fingerprint")).toHaveText(/^ebp_testdh1/);
+  } finally {
+    await page.locator('[data-page="settings"]').click();
+    await expandSection(page, "Identity");
+    const reset = page.waitForResponse(res => res.url().endsWith("/settings/hqc") && res.ok());
+    await toggle.uncheck();
+    await reset;
+  }
+});
+
 test("creates and publishes a new identity", async ({ page }) => {
   const identityName = `e2e-${Date.now()}`;
   const serverUrl = testServerUrl;

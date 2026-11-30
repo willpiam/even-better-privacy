@@ -12,6 +12,7 @@ import {
   formatHdPath,
   type HdChange,
   type HdProfile,
+  isHdProfile,
   parseHdPath,
 } from "../../core/HdPath.ts";
 import { validatePassword } from "../../common/PasswordPolicy.ts";
@@ -31,8 +32,8 @@ function usage(): never {
   ebp hd generate-mnemonic [--strength 128|160|192|224|256]
   ebp hd verify-mnemonic [--mnemonic <words>]
   ebp hd derive --path <path> [--mnemonic <words>] [--passphrase <phrase>] --out <name>
-  ebp hd new-identity <name> --account <n> [--profile dilithium|sphincs] [--change external|internal] [--index <n>] [--mnemonic <words>]
-  ebp hd discover [--account <n>] [--profile dilithium|sphincs] [--gap-limit <n>] [--server <url>] [--mnemonic <words>]`);
+  ebp hd new-identity <name> --account <n> [--profile dilithium|sphincs|dilithium-hqc|sphincs-hqc] [--change external|internal] [--index <n>] [--mnemonic <words>]
+  ebp hd discover [--account <n>] [--profile dilithium|sphincs|dilithium-hqc|sphincs-hqc] [--gap-limit <n>] [--server <url>] [--mnemonic <words>]`);
   Deno.exit(1);
 }
 
@@ -63,8 +64,8 @@ function numberArg(
 
 function profileArg(args: ReturnType<typeof parseArgs>): HdProfile {
   const profile = stringArg(args, "profile") ?? "dilithium";
-  if (profile !== "dilithium" && profile !== "sphincs") {
-    throw new Error("--profile must be dilithium or sphincs");
+  if (!isHdProfile(profile)) {
+    throw new Error("--profile must be dilithium, sphincs, dilithium-hqc, or sphincs-hqc");
   }
   return profile;
 }

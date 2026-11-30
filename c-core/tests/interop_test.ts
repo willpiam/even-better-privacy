@@ -27,6 +27,7 @@ import { sha256Hex } from "../../core/MessageHash.ts";
 import { canonicalJsonStringify } from "../../core/CanonicalJson.ts";
 import { parseStrictJson } from "../../core/StrictJson.ts";
 import { computeStateHash } from "../../core/StateHash.ts";
+import { setExperimentalHqcEnabled } from "../../core/Hqc.ts";
 
 const key = Uint8Array.from({ length: 32 }, (_, i) => i);
 const salt = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
@@ -51,6 +52,62 @@ async function python<T = string>(request: Record<string, string>): Promise<{ re
   if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
   return JSON.parse(new TextDecoder().decode(result.stdout));
 }
+
+Deno.test("HQC-5 draft HD identities, storage, and mixed recipient envelopes interoperate", async () => {
+  await setExperimentalHqcEnabled(true);
+  try {
+    const seed = new Uint8Array(64).fill(9);
+    const slot = { profile: "dilithium-hqc", account: 3, change: "external", index: 5 } as const;
+    const hqc = Identity.fromAccount(seed, slot);
+    const kyber = new Identity("dilithium", "kyber");
+    const password = "interop password";
+    const experimental_hqc = "yes";
+    const native = (await python<{public: typeof hqc.publicData; storage: string}>({
+      operation: "identity_hd",
+      seed: hex(seed),
+      profile: slot.profile,
+      account: String(slot.account),
+      change: slot.change,
+      index: String(slot.index),
+      password,
+      experimental_hqc,
+    })).result;
+    assertEquals(native.public.fingerprint, hqc.toFingerprint());
+    assertEquals(native.public.hdProvenance, hqc.hdProvenance);
+    assertEquals(native.public.encryptionKey, hqc.encryptionKey.publicKey);
+    const storage = hqc.toStorageFormat(password);
+    const kyberStorage = kyber.toStorageFormat(password);
+    const message = "experimental HQC interoperability";
+    const loaded = Identity.fromStorageFormat(native.storage, password);
+    const fromTs = hqc.signAndEncryptForMany(message, [kyber.summary, hqc.summary]);
+    const decoded = (await python<{message: string; verified: boolean}>({
+      operation: "multi_signed_decrypt",
+      recipient: storage,
+      sender: native.storage,
+      payload: JSON.stringify(fromTs),
+      password,
+      experimental_hqc,
+    })).result;
+    assertEquals(decoded.message, message);
+    assertEquals(decoded.verified, true);
+    const fromC = (await python<typeof fromTs>({
+      operation: "multi_signed_encrypt",
+      sender: storage,
+      recipient_storages: JSON.stringify([native.storage, kyberStorage]),
+      message,
+      manifest: "[]",
+      password,
+      experimental_hqc,
+    })).result;
+    for (const recipient of [loaded, kyber]) {
+      const result = recipient.decryptAndVerifyMulti(fromC, hqc.summary);
+      assertEquals(result.message, message);
+      assertEquals(result.verified, true);
+    }
+  } finally {
+    await setExperimentalHqcEnabled(false);
+  }
+});
 
 Deno.test("Python bridge loads the intended OpenSSL library", async () => {
   const version = (await python({ operation: "openssl_version" })).result;
@@ -909,7 +966,7 @@ Deno.test("arbitrary supported HD paths match TypeScript derivation", async () =
     const actual = (await python<{key: string; chain: string; profile: string}>({operation: "hd_path", seed: hex(seed), path})).result;
     assertEquals(actual, {key: hex(expected.key), chain: hex(expected.chainCode), profile: parsed.profile});
   }
-  for (const path of ["m", "m/ebp/0'/0'/0/0", "m/ebp'/dilithium/0'/0/0", "m/ebp'/2'/0'/0/0", "m/ebp'/0/0/0/0", "m/ebp'/0/0'/2/0", "m/ebp'/0/0'/0/2147483648", "m/ebp'/0/0'/0/0/1"]) {
+  for (const path of ["m", "m/ebp/0'/0'/0/0", "m/ebp'/dilithium/0'/0/0", "m/ebp'/4'/0'/0/0", "m/ebp'/2/0'/0/0", "m/ebp'/0/0/0/0", "m/ebp'/0/0'/2/0", "m/ebp'/0/0'/0/2147483648", "m/ebp'/0/0'/0/0/1"]) {
     assertEquals((await python({operation: "hd_path", seed: hex(seed), path})).error, "invalid ciphertext");
   }
 });

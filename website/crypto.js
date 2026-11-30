@@ -70,9 +70,14 @@ function concatBytes(a, b) {
 }
 
 const FINGERPRINT_BYTE_LENGTH = 32;
-const FINGERPRINT_HRPS = ["ebpdk", "ebpsk"];
+const FINGERPRINT_HRPS = ["ebpdk", "ebpsk", "ebp_testdh", "ebp_testsh"];
 
 function getFingerprintHrp(signingKeyType, encryptionKeyType) {
+	if (encryptionKeyType === "hqc") {
+		if (signingKeyType === "dilithium") return "ebp_testdh";
+		if (signingKeyType === "sphincs") return "ebp_testsh";
+		throw new Error(`Unsupported signing key type: ${signingKeyType}`);
+	}
 	if (encryptionKeyType !== "kyber") {
 		throw new Error(`Unsupported encryption key type: ${encryptionKeyType}`);
 	}
@@ -83,11 +88,19 @@ function getFingerprintHrp(signingKeyType, encryptionKeyType) {
 
 // Mirrors `core/Fingerprint.ts::computeIdentityMerkleRootRaw`. The signing
 // leaf hashes the base64-decoded public key bytes. The encryption leaf
-// hashes the hex-decoded Kyber public key bytes. The fingerprint is the
+// hashes the hex-decoded KEM public key bytes. The fingerprint is the
 // SHA-256 of the two leaves concatenated.
 function computeIdentityMerkleRootRaw(input) {
 	const signingLeaf = sha256(base64ToBytes(input.signingKey));
-	const encryptionLeaf = sha256(hexToBytes(input.encryptionKey));
+	const encryptionKey = hexToBytes(input.encryptionKey);
+	if (input.encryptionKeyType === "hqc" &&
+		(encryptionKey.length !== 7237 || (encryptionKey[7236] & 0xe0) !== 0)) {
+		throw new Error("Invalid HQC public key");
+	}
+	if (input.encryptionKeyType === "kyber" && encryptionKey.length === 7237) {
+		throw new Error("HQC public keys require an HQC fingerprint");
+	}
+	const encryptionLeaf = sha256(encryptionKey);
 	return sha256(concatBytes(signingLeaf, encryptionLeaf));
 }
 

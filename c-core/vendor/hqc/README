@@ -1,0 +1,8 @@
+Portable HQC-5 from HQC reference implementation v5.1.0, commit
+06567ccbad10580d78dd7863b15d23f41076d57f.
+https://gitlab.com/pqc-hqc/hqc/-/commit/06567ccbad10580d78dd7863b15d23f41076d57f
+
+This directory contains the common, portable HQC-5, and FIPS202 sources.
+The hqc_kem_keygen_from_seed entry point exposes the existing internal
+key generation for EBP's deterministic HD identities. EBP supplies
+randombytes through OpenSSL RAND_bytes.

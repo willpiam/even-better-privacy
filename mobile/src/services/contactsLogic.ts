@@ -90,7 +90,6 @@ export function normalizeExternalIdentity(
     ...validated,
     fingerprint,
     signingKeyType,
-    encryptionKeyType: 'kyber',
     signingKey,
     encryptionKey,
     signingKeyDetails:
@@ -133,7 +132,7 @@ export function normalizeServerIdentity(
   return {
     fingerprint,
     signingKeyType,
-    encryptionKeyType: 'kyber',
+    encryptionKeyType: body.encryptionKeyType === 'hqc' ? 'hqc' : 'kyber',
     signingKey: String(body.signingKey ?? ''),
     encryptionKey: String(body.encryptionKey ?? ''),
     signingKeyDetails:

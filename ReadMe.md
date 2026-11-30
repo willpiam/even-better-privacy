@@ -135,9 +135,8 @@ PUBLIC_BASE_URL=<base url of ebp key server>
 
 ## Supported Crypto-Systems
 
-EBP uses quantum secure schemes approved by NIST. More information on NISTs post
-quantum cryptography standards can be found
-[here](https://csrc.nist.gov/projects/post-quantum-cryptography)
+EBP uses NIST post-quantum standards and offers experimental HQC-5 while
+standardization is pending. [NIST post-quantum cryptography project](https://csrc.nist.gov/projects/post-quantum-cryptography)
 
 ### Signing
 
@@ -153,13 +152,40 @@ quantum cryptography standards can be found
 ### Encrypting
 
 - ML-KEM (Kyber)
+- HQC-5 (experimental)
 
 | Name                      | Varient Used      | Public Key Size | Purpose |
 | ------------------------- | ----------------- | --------------- | ------- |
 | ML-KEM (Kyber)            | ML-KEM-1024       | 1,568 bytes     | KEM     |
+| Experimental HQC         | HQC-5 v5.1        | 7,237 bytes     | KEM     |
 | SLH-DSA (SPHINCS+)        | SLH-DSA SHA2-256s | 64 bytes        | Auth    |
 | ML-DSA (Dilithium)        | ml_dsa87          | 2,592 bytes     | Auth    |
 | FN-DSA (Falcon) (Planned) | NA                | NA              | Auth    |
+
+#### Experimental HQC
+
+Enable **Experimental HQC-5** in the desktop or mobile settings, or run
+`ebp settings hqc on` in the CLI. Select HQC when generating an identity
+(`ebp generate NAME --encryption hqc`). For HD creation or recovery, select
+`dilithium-hqc` or `sphincs-hqc`. Local and server discovery use the same
+profile as creation. Set `EBP_ENABLE_HQC=true` on a key server to accept HQC
+identity publication.
+
+HQC-5 is the largest parameter set. Its identities use `ebp_testdh` with
+ML-DSA and `ebp_testsh` with SLH-DSA. Existing ML-KEM identities use `ebpdk`
+or `ebpsk`. The experimental wire variant `hqc_5_v5_1` pins the HQC team's
+November 2026 v5.1 specification while NIST standardization is pending.
+[HQC specification](https://pqc-hqc.org/doc/hqc_specifications_v5.1.pdf), [NIST selection](https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection)
+
+The TypeScript clients use `@webpqc/hqc` 0.0.1 for deterministic key
+generation and synchronous KEM operations after initialization. It runs on
+Deno and JavaScript clients without a native or WebAssembly dependency. The
+package reports passing the HQC team's known-answer tests and has yet to
+receive an audit. The C/Python core vendors the portable HQC team's reference
+v5.1.0 implementation and uses the same 32-byte private seed format.
+The released liboqs 0.16.0 and its JavaScript wrapper target earlier HQC
+revisions. liboqs main added v5.1 support after that release.
+[TypeScript package](https://jsr.io/@webpqc/hqc), [Reference implementation](https://gitlab.com/pqc-hqc/hqc/-/tree/v5.1.0), [liboqs release](https://github.com/open-quantum-safe/liboqs/releases/tag/0.16.0), [liboqs-js](https://github.com/open-quantum-safe/liboqs-js), [liboqs v5.1 update](https://github.com/open-quantum-safe/liboqs/pull/2692)
 
 ## Scheme
 

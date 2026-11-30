@@ -239,6 +239,17 @@ SLH_DSA_SHAKE_192F = 15
 SLH_DSA_SHAKE_192S = 16
 SLH_DSA_SHAKE_256F = 17
 SLH_DSA_SHAKE_256S = 18
+HQC_5_V5_1 = 19
+
+_KEM_SIZES = {
+    ML_KEM_512: (800, 768),
+    ML_KEM_768: (1184, 1088),
+    ML_KEM_1024: (1568, 1568),
+    HQC_5_V5_1: (7237, 14421),
+}
+_HD_PROFILES = ("dilithium", "sphincs", "dilithium-hqc", "sphincs-hqc")
+_lib.ebp_set_experimental_hqc_enabled.argtypes = [ctypes.c_int]
+_lib.ebp_set_experimental_hqc_enabled.restype = None
 _lib.ebp_pq_keygen.argtypes = [ctypes.c_int, _P, ctypes.c_size_t, ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_size_t)]
 _lib.ebp_pq_keygen.restype = ctypes.c_int
 _lib.ebp_pq_sign.argtypes = [ctypes.c_int, _P, ctypes.c_size_t, _P, ctypes.c_size_t, ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_size_t)]
@@ -249,6 +260,13 @@ _lib.ebp_pq_encapsulate_variant.argtypes = [ctypes.c_int, _P, ctypes.c_size_t, c
 _lib.ebp_pq_encapsulate_variant.restype = ctypes.c_int
 _lib.ebp_pq_decapsulate_variant.argtypes = [ctypes.c_int, _P, ctypes.c_size_t, _P, ctypes.c_size_t, _P]
 _lib.ebp_pq_decapsulate_variant.restype = ctypes.c_int
+
+
+def set_experimental_hqc_enabled(enabled: bool) -> None:
+    """Enable or disable use of the experimental HQC-5 profile in this process."""
+    if not isinstance(enabled, bool):
+        raise TypeError("enabled must be a boolean")
+    _lib.ebp_set_experimental_hqc_enabled(int(enabled))
 
 
 def pq_keygen(algorithm: int, seed: bytes | None = None) -> tuple[bytes, bytes]:
@@ -337,16 +355,16 @@ def parse_hd_path(path: str) -> dict:
     labels = normalized[2:].split("/")
     return {"path": normalized, "segments": [{"label": label[:-1] if hardened else label, "index": index, "hardened": bool(hardened)}
             for label, index, hardened in zip(labels, parsed.indices, parsed.hardened)],
-            "profile": "sphincs" if parsed.indices[1] else "dilithium", "account": parsed.indices[2],
+            "profile": _HD_PROFILES[parsed.indices[1]], "account": parsed.indices[2],
             "change": "internal" if parsed.indices[3] else "external", "index": parsed.indices[4]}
 
 
 def format_hd_path(profile: str, account: int, change: str, index: int) -> str:
-    if profile not in ("dilithium", "sphincs") or change not in ("external", "internal") or any(not isinstance(n, int) or isinstance(n, bool) or n < 0 or n >= 2**31 for n in (account, index)):
+    if profile not in _HD_PROFILES or change not in ("external", "internal") or any(not isinstance(n, int) or isinstance(n, bool) or n < 0 or n >= 2**31 for n in (account, index)):
         raise ValueError("invalid HD path fields")
     out, length = _P(), ctypes.c_size_t()
     try:
-        if not _lib.ebp_hd_format_path(int(profile == "sphincs"), account, int(change == "internal"), index, ctypes.byref(out), ctypes.byref(length)):
+        if not _lib.ebp_hd_format_path(_HD_PROFILES.index(profile), account, int(change == "internal"), index, ctypes.byref(out), ctypes.byref(length)):
             raise ValueError("invalid HD path fields")
         return ctypes.string_at(out, length.value).decode("utf-8")
     finally:
@@ -371,7 +389,7 @@ def hd_node_from_path(seed: bytes, path: str) -> tuple[bytes, bytes, str]:
     try:
         if not _lib.ebp_hd_derive_path(seed_buf, len(seed), path_buf, len(encoded), node, ctypes.byref(profile)):
             raise ValueError("invalid HD path or seed")
-        return bytes(node[:32]), bytes(node[32:]), "sphincs" if profile.value else "dilithium"
+        return bytes(node[:32]), bytes(node[32:]), _HD_PROFILES[profile.value]
     finally:
         ctypes.memset(seed_buf, 0, len(seed_buf))
         ctypes.memset(node, 0, len(node))
@@ -379,31 +397,24 @@ def hd_node_from_path(seed: bytes, path: str) -> tuple[bytes, bytes, str]:
 
 def hd_identity_seeds(seed: bytes, profile: str, account: int = 0, change: str = "external", index: int = 0) -> tuple[bytes, bytes]:
     """Derive signing and KEM seeds for a standard EBP-HD account path."""
-    if profile not in ("dilithium", "sphincs") or change not in ("external", "internal"):
-        raise ValueError("invalid HD profile or change")
-    if any(not isinstance(n, int) or isinstance(n, bool) or n < 0 or n >= 2**31 for n in (account, index)):
-        raise ValueError("HD account and index must be integers from 0 to 2^31-1")
-    seed_buf, node, child = _buffer(seed), (_U8 * 64)(), (_U8 * 64)()
-    sign = (_U8 * (96 if profile == "sphincs" else 32))()
+    path = format_hd_path(profile, account, change, index).encode("utf-8")
+    profile_index = ctypes.c_int()
+    seed_buf, node = _buffer(seed), (_U8 * 64)()
+    sign = (_U8 * (96 if _HD_PROFILES.index(profile) & 1 else 32))()
     kem = (_U8 * 64)()
     try:
-        if not _lib.ebp_hd_master(seed_buf, len(seed), node):
-            raise RuntimeError("HD master derivation failed")
-        segments = (0x454250 | 0x80000000, (profile == "sphincs") | 0x80000000,
-                    account | 0x80000000, int(change == "internal"), index)
-        for depth, segment in enumerate(segments, 1):
-            if not _lib.ebp_hd_child(node, segment, depth, child):
-                raise RuntimeError("HD child derivation failed")
-            ctypes.memmove(node, child, 64)
-        if not _lib.ebp_hd_identity_seeds(node, int(profile == "sphincs"), sign, len(sign), kem):
+        if not _lib.ebp_hd_derive_path(seed_buf, len(seed), _buffer(path), len(path), node, ctypes.byref(profile_index)):
+            raise RuntimeError("HD node derivation failed")
+        if not _lib.ebp_hd_identity_seeds(node, profile_index.value, sign, len(sign), kem):
             raise RuntimeError("HD seed derivation failed")
-        return bytes(sign), bytes(kem)
+        return bytes(sign), bytes(kem[:32] if profile_index.value >= 2 else kem)
     finally:
-        for buf in (seed_buf, node, child, sign, kem):
+        for buf in (seed_buf, node, sign, kem):
             ctypes.memset(buf, 0, len(buf))
 
-_lib.ebp_identity_fingerprint.argtypes = [ctypes.c_int, _P, ctypes.c_size_t, _P, ctypes.c_size_t, ctypes.POINTER(ctypes.c_char)]
-_lib.ebp_identity_fingerprint.restype = ctypes.c_int
+
+_lib.ebp_identity_fingerprint_variant.argtypes = [ctypes.c_int, ctypes.c_int, _P, ctypes.c_size_t, _P, ctypes.c_size_t, ctypes.POINTER(ctypes.c_char)]
+_lib.ebp_identity_fingerprint_variant.restype = ctypes.c_int
 _lib.ebp_fingerprint_decode.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_int), _P]
 _lib.ebp_fingerprint_decode.restype = ctypes.c_int
 _lib.ebp_short_fingerprint.argtypes = [_P, ctypes.c_size_t, ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_size_t)]
@@ -412,11 +423,13 @@ _lib.ebp_short_fingerprint.restype = ctypes.c_int
 
 def identity_fingerprint(profile: str, signing_key: bytes, encryption_key: bytes) -> str:
     """Compute the current EBP bech32 fingerprint from raw public keys."""
-    if profile not in ("dilithium", "sphincs"):
+    if profile not in _HD_PROFILES:
         raise ValueError("invalid signing profile")
     sign, enc = _buffer(signing_key), _buffer(encryption_key)
-    result = ctypes.create_string_buffer(65)
-    if not _lib.ebp_identity_fingerprint(int(profile == "sphincs"), sign, len(signing_key), enc, len(encryption_key), result):
+    profile_index = _HD_PROFILES.index(profile)
+    algorithm = HQC_5_V5_1 if profile_index >= 2 else ML_KEM_1024
+    result = ctypes.create_string_buffer(70)
+    if not _lib.ebp_identity_fingerprint_variant(profile_index & 1, algorithm, sign, len(signing_key), enc, len(encryption_key), result):
         raise ValueError("invalid public keys")
     return result.value.decode("ascii")
 
@@ -428,7 +441,8 @@ def decode_fingerprint(fingerprint: str) -> tuple[str, bytes]:
     profile, root = ctypes.c_int(), (_U8 * 32)()
     if not _lib.ebp_fingerprint_decode(encoded, ctypes.byref(profile), root):
         raise ValueError("invalid fingerprint")
-    return ("sphincs" if profile.value else "dilithium", bytes(root))
+    index = profile.value + (2 if fingerprint.startswith("ebp_test") else 0)
+    return (_HD_PROFILES[index], bytes(root))
 
 
 def short_fingerprint(fingerprint: str) -> str:
@@ -638,13 +652,15 @@ def decrypt_content(ciphertext: str, nonce: str, content_key: bytes) -> bytes:
 
 
 def wrap_content_key(content_key: bytes, fingerprint: str, public_key: bytes) -> dict[str, str]:
-    """Wrap a content key for one ML-KEM recipient."""
+    """Wrap a content key for one recipient."""
     if not isinstance(fingerprint, str):
         raise TypeError("fingerprint must be a string")
-    algorithm = {800: ML_KEM_512, 1184: ML_KEM_768, 1568: ML_KEM_1024}.get(len(public_key))
+    algorithm = next((alg for alg, sizes in _KEM_SIZES.items() if sizes[0] == len(public_key)), None)
     if algorithm is None:
         raise ValueError("invalid recipient public key")
-    kem_len = {ML_KEM_512: 768, ML_KEM_768: 1088, ML_KEM_1024: 1568}[algorithm]
+    if algorithm == HQC_5_V5_1 and decode_fingerprint(fingerprint)[0] not in _HD_PROFILES[2:]:
+        raise ValueError("HQC requires an ebp_test recipient fingerprint")
+    kem_len = _KEM_SIZES[algorithm][1]
     pub, key = _buffer(public_key), _key(content_key)
     out, length = _P(), ctypes.c_size_t()
     try:
@@ -666,7 +682,7 @@ def unwrap_content_key(entry: dict[str, str], private_key: bytes) -> bytes:
         ciphertext = bytes.fromhex(entry["wrappedContentKey"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("invalid recipient entry") from exc
-    algorithm = {768: ML_KEM_512, 1088: ML_KEM_768, 1568: ML_KEM_1024}.get(len(kem))
+    algorithm = next((alg for alg, sizes in _KEM_SIZES.items() if sizes[1] == len(kem)), None)
     if algorithm is None or len(nonce) != 12:
         raise ValueError("invalid recipient entry")
     blob = kem + nonce + ciphertext
@@ -790,16 +806,19 @@ class Identity:
     """In-memory EBP identity supporting current-format storage and signing."""
 
     def __init__(self, profile: str = "dilithium"):
-        if profile not in ("dilithium", "sphincs"):
+        if profile not in _HD_PROFILES:
             raise ValueError("invalid signing profile")
         self._handle = ctypes.c_void_p()
-        if not _lib.ebp_identity_create(int(profile == "sphincs"), ctypes.byref(self._handle)):
+        profile_index = _HD_PROFILES.index(profile)
+        signing_algorithm = SLH_DSA_SHA2_256S if profile_index & 1 else ML_DSA_87
+        kem_algorithm = HQC_5_V5_1 if profile_index >= 2 else ML_KEM_1024
+        if not _lib.ebp_identity_create_variants(signing_algorithm, kem_algorithm, None, 0, None, 0, ctypes.byref(self._handle)):
             raise RuntimeError("identity creation failed")
 
     @classmethod
     def from_variants(cls, signing_algorithm: int, kem_algorithm: int,
                       signing_seed: bytes | None = None, kem_seed: bytes | None = None) -> "Identity":
-        """Create an identity using supported signing and ML-KEM variants."""
+        """Create an identity using supported signing and KEM variants."""
         if signing_seed is not None and not isinstance(signing_seed, bytes):
             raise TypeError("signing seed must be bytes")
         if kem_seed is not None and not isinstance(kem_seed, bytes):
@@ -835,13 +854,13 @@ class Identity:
     @classmethod
     def from_hd_seed(cls, seed: bytes, profile: str = "dilithium", account: int = 0, change: str = "external", index: int = 0) -> "Identity":
         """Create an identity from an EBP-HD seed and standard account path."""
-        if profile not in ("dilithium", "sphincs") or change not in ("external", "internal"):
+        if profile not in _HD_PROFILES or change not in ("external", "internal"):
             raise ValueError("invalid HD profile or change")
         if any(not isinstance(n, int) or isinstance(n, bool) or n < 0 or n >= 2**31 for n in (account, index)):
             raise ValueError("HD account and index must be integers from 0 to 2^31-1")
         seed_buf, handle = _buffer(seed), ctypes.c_void_p()
         try:
-            if not _lib.ebp_identity_from_hd_seed(seed_buf, len(seed), int(profile == "sphincs"), account, int(change == "internal"), index, ctypes.byref(handle)):
+            if not _lib.ebp_identity_from_hd_seed(seed_buf, len(seed), _HD_PROFILES.index(profile), account, int(change == "internal"), index, ctypes.byref(handle)):
                 raise ValueError("HD identity creation failed")
             obj = cls.__new__(cls)
             obj._handle = handle

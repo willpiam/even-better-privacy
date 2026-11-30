@@ -2,6 +2,7 @@ import { DilithiumSigningKey } from "../../core/Dilithium.ts";
 import { SphincsSigningKey } from "../../core/Sphincs.ts";
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { externalIdentityFromEmbeddedRecord } from "../../core/EmbeddedIdentity.ts";
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import {
   buildMessageHashEnvelopeFromHash,
   sha256Hex,
@@ -45,6 +46,7 @@ function invalidIdentitySubmission(): Response {
 export async function handlePostIdentity(
   req: Request,
   db: DatabaseAdapter,
+  experimentalHqc = false,
 ): Promise<Response> {
   const bodyResult = await readJsonBody<Record<string, unknown>>(req);
   if (!bodyResult.ok) {
@@ -58,8 +60,11 @@ export async function handlePostIdentity(
   if (signingKeyType !== "dilithium" && signingKeyType !== "sphincs") {
     return invalidIdentitySubmission();
   }
-  if (encryptionKeyType !== "kyber") {
+  if (!isEncryptionKeyType(encryptionKeyType)) {
     return invalidIdentitySubmission();
+  }
+  if (encryptionKeyType === "hqc" && !experimentalHqc) {
+    return json({ error: "Experimental HQC is disabled on this server" }, 400);
   }
 
   const signingKeyCheck = validateStringLength(

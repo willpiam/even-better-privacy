@@ -5,7 +5,7 @@ import android.nfc.cardemulation.HostApduService
 import android.os.Bundle
 
 internal object ContactNfcProtocol {
-  const val maxPayloadBytes = 8192
+  const val maxPayloadBytes = 24 * 1024
   private const val chunkSize = 240
   // The app-specific AID is also registered in contact_nfc_service.xml.
   private val aid = byteArrayOf(0xf0.toByte(), 0x45, 0x42, 0x50, 0x43, 0x4f, 0x4e, 0x54, 0x01)

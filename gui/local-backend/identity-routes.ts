@@ -1,6 +1,7 @@
 import {identityIsPublished} from "../../common/Discovery.ts";
 import { writePrivateFileAtomic } from "../../cli/atomic-file.ts";
 import { Identity } from "../../core/Identity.ts";
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import { validatePassword } from "../../common/PasswordPolicy.ts";
 import {
   generateMnemonic,
@@ -326,10 +327,10 @@ export async function handleIdentityRoutes(
         "invalid signing type (dilithium|sphincs)",
       );
     }
-    if (encryptionType !== "kyber") {
+    if (!isEncryptionKeyType(encryptionType)) {
       throw new HttpError(
         STATUS.BadRequest,
-        "invalid encryption type (only kyber supported)",
+        "invalid encryption type (kyber or hqc)",
       );
     }
 
@@ -347,7 +348,7 @@ export async function handleIdentityRoutes(
 
     const identity = new Identity(
       signingType as "dilithium" | "sphincs",
-      encryptionType as "kyber",
+      encryptionType,
     );
 
     await ensurePrivateDir(ctx.identityDir);

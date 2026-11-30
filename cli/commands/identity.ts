@@ -1,5 +1,6 @@
 import { parseArgs } from "@std/cli/parse-args";
 import { Identity } from "../../core/Identity.ts";
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import { writePrivateFileAtomic } from "../atomic-file.ts";
 import { FILE_FORMAT_VERSIONS, PROTOCOL_VERSION } from "../../core/version.ts";
 import { validatePassword } from "../../common/PasswordPolicy.ts";
@@ -48,9 +49,9 @@ export async function cmdGenerate(
     );
     Deno.exit(1);
   }
-  if (encryptionType !== "kyber") {
+  if (!isEncryptionKeyType(encryptionType)) {
     console.error(
-      `Invalid encryption key type: ${encryptionType}. Only 'kyber' is supported.`,
+      `Invalid encryption key type: ${encryptionType}. Use 'kyber' or 'hqc'.`,
     );
     Deno.exit(1);
   }
@@ -60,7 +61,7 @@ export async function cmdGenerate(
   );
   const identity = new Identity(
     signingType as "dilithium" | "sphincs",
-    encryptionType as "kyber",
+    encryptionType,
   );
 
   // Get password for encryption

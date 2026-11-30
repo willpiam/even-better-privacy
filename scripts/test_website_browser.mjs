@@ -10,19 +10,22 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const site = resolve(root, "website");
 const fixture = spawnSync("python3", ["-c", `
 import json
-from ebp_core import Identity, ML_DSA_44, ML_KEM_512, sha256
+from ebp_core import Identity, HQC_5_V5_1, ML_DSA_44, ML_KEM_512, set_experimental_hqc_enabled, sha256
 message = "Browser interoperability check ☃"
 salt = "browser-test"
-with Identity.from_variants(ML_DSA_44, ML_KEM_512) as signer:
-    identity = signer.public_data()
-    payload = {"type": "ebp-signed-message", "version": 2,
-               "fingerprint": identity["fingerprint"], "message": message,
-               "messageHash": sha256(message.encode()).hex(), "salt": salt,
-               "signature": signer.sign(message, salt), "identity": identity}
-    print(json.dumps(payload))
+set_experimental_hqc_enabled(True)
+fixtures = []
+for kem in (ML_KEM_512, HQC_5_V5_1):
+    with Identity.from_variants(ML_DSA_44, kem) as signer:
+        identity = signer.public_data()
+        fixtures.append({"type": "ebp-signed-message", "version": 2,
+                         "fingerprint": identity["fingerprint"], "message": message,
+                         "messageHash": sha256(message.encode()).hex(), "salt": salt,
+                         "signature": signer.sign(message, salt), "identity": identity})
+print(json.dumps(fixtures))
 `], { cwd: root, env: { ...process.env, PYTHONPATH: resolve(root, "python") }, encoding: "utf8" });
 if (fixture.status !== 0) throw new Error(`Could not create browser fixture: ${fixture.stderr}`);
-const payload = JSON.parse(fixture.stdout);
+const fixtures = JSON.parse(fixture.stdout);
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
 const server = createServer(async (request, response) => {
   if (request.url === "/api/v1/verify-signature") {
@@ -50,19 +53,21 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`;
   await page.goto(`${origin}/verify.html`);
   await page.locator("#server-url").fill(origin);
-  await page.locator("#payload-json").fill(JSON.stringify(payload));
-  await page.locator("#verify-btn").click();
-  await page.waitForFunction(() => document.querySelector("#result-summary").textContent.includes("Signature is valid"));
-  const valid = JSON.parse(await page.locator("#result-json code").textContent());
-  assert.equal(valid.verified, true);
-  assert.equal(valid.verifiedBy, "client");
-  assert.equal(valid.signerFingerprint, payload.fingerprint);
-  await page.locator("#payload-json").fill(JSON.stringify({ ...payload, message: "tampered" }));
-  await page.locator("#verify-btn").click();
-  await page.waitForFunction(() => document.querySelector("#result-summary").textContent.includes("Signature is INVALID"));
-  const tampered = JSON.parse(await page.locator("#result-json code").textContent());
-  assert.equal(tampered.verified, false);
-  assert.equal(tampered.serverConsistent, false);
+  for (const payload of fixtures) {
+    await page.locator("#payload-json").fill(JSON.stringify(payload));
+    await page.locator("#verify-btn").click();
+    await page.waitForFunction(() => document.querySelector("#result-summary").textContent.includes("Signature is valid"));
+    const valid = JSON.parse(await page.locator("#result-json code").textContent());
+    assert.equal(valid.verified, true);
+    assert.equal(valid.verifiedBy, "client");
+    assert.equal(valid.signerFingerprint, payload.fingerprint);
+    await page.locator("#payload-json").fill(JSON.stringify({ ...payload, message: "tampered" }));
+    await page.locator("#verify-btn").click();
+    await page.waitForFunction(() => document.querySelector("#result-summary").textContent.includes("Signature is INVALID"));
+    const tampered = JSON.parse(await page.locator("#result-json code").textContent());
+    assert.equal(tampered.verified, false);
+    assert.equal(tampered.serverConsistent, false);
+  }
   assert(requests.some((url) => url === `${origin}/vendor/crypto-deps.js`));
   assert(!requests.some((url) => url.includes("esm.sh")));
   console.log("Browser verified a C-signed message and rejected tampering using the local bundle");

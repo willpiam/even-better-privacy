@@ -3,7 +3,7 @@ import {NativeModules, Platform} from 'react-native';
 import {ContactQrScanner, type ScannedContact} from './contactQr';
 
 // Keep in sync with ContactNfcProtocol.maxPayloadBytes in Android.
-export const MAX_NFC_PAYLOAD_BYTES = 8192;
+export const MAX_NFC_PAYLOAD_BYTES = 24 * 1024;
 
 type NfcCapability = 'share' | 'receive';
 

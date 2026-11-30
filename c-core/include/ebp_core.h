@@ -64,6 +64,11 @@ int ebp_multi_envelope(const uint8_t *message, size_t message_len,
 /* Output must have space for 65 bytes (64 characters and a terminator). */
 int ebp_identity_fingerprint(int sphincs, const uint8_t *signing_key, size_t signing_key_len,
                              const uint8_t *encryption_key, size_t encryption_key_len, char out[65]);
+#define EBP_FINGERPRINT_BUFFER_SIZE 70
+int ebp_identity_fingerprint_variant(int sphincs, int kem_algorithm,
+                                     const uint8_t *signing_key, size_t signing_key_len,
+                                     const uint8_t *encryption_key, size_t encryption_key_len,
+                                     char out[EBP_FINGERPRINT_BUFFER_SIZE]);
 int ebp_fingerprint_decode(const char *fingerprint, int *sphincs, uint8_t root[32]);
 int ebp_short_fingerprint(const uint8_t *fingerprint, size_t len, uint8_t **out, size_t *out_len);
 /* Current EBP mnemonic format. Returned entropy and phrases are secret buffers. */
@@ -73,6 +78,10 @@ int ebp_mnemonic_to_seed(const uint8_t *phrase, size_t phrase_len,
                          const uint8_t *passphrase, size_t passphrase_len, uint8_t out[64]);
 int ebp_identity_fingerprint_from_leaves(int sphincs, const uint8_t signing_leaf[32],
                                           const uint8_t encryption_leaf[32], char out[65]);
+int ebp_identity_fingerprint_from_leaves_variant(int sphincs, int kem_algorithm,
+                                                  const uint8_t signing_leaf[32],
+                                                  const uint8_t encryption_leaf[32],
+                                                  char out[EBP_FINGERPRINT_BUFFER_SIZE]);
 /* HD nodes are 32-byte key || 32-byte chain code. */
 int ebp_hd_master(const uint8_t *seed, size_t seed_len, uint8_t node[64]);
 int ebp_hd_child(const uint8_t parent[64], uint32_t child_index, uint32_t child_depth, uint8_t node[64]);
@@ -82,14 +91,15 @@ typedef struct {
     size_t normalized_offset, normalized_len;
 } ebp_hd_path;
 int ebp_hd_parse_path(const uint8_t *path, size_t path_len, ebp_hd_path *parsed);
-int ebp_hd_format_path(int sphincs, uint32_t account, int change, uint32_t index, uint8_t **path, size_t *path_len);
+int ebp_hd_format_path(int profile, uint32_t account, int change, uint32_t index, uint8_t **path, size_t *path_len);
 int ebp_hd_provenance(const uint8_t *path, size_t path_len, uint8_t **json, size_t *json_len);
 int ebp_file_sign_message(const uint8_t *file_hash, size_t file_hash_len, const uint8_t *salt, size_t salt_len,
                           const uint8_t *context, size_t context_len, uint8_t **out, size_t *out_len);
-/* Derive any TypeScript-supported five-segment path; profile is 0 (dilithium) or 1 (sphincs). */
+/* Profile indices are 0 (dilithium), 1 (sphincs), 2 (dilithium-hqc), and 3 (sphincs-hqc). */
 int ebp_hd_derive_path(const uint8_t *seed, size_t seed_len, const uint8_t *path, size_t path_len,
                        uint8_t node[64], int *profile);
-int ebp_hd_identity_seeds(const uint8_t node[64], int sphincs,
+/* HQC profiles fill the first 32 bytes of kem_seed and zero the remaining bytes. */
+int ebp_hd_identity_seeds(const uint8_t node[64], int profile,
                           uint8_t *sign_seed, size_t sign_seed_len, uint8_t kem_seed[64]);
 /* File envelopes operate on bytes; paths and file access remain with the caller. */
 int ebp_file_envelope_create(const uint8_t *file, size_t file_len, const uint8_t *name, size_t name_len,
@@ -115,7 +125,7 @@ int ebp_identity_create(int sphincs, ebp_identity **out);
 int ebp_identity_create_variants(int signing_algorithm, int kem_algorithm,
                                  const uint8_t *signing_seed, size_t signing_seed_len,
                                  const uint8_t *kem_seed, size_t kem_seed_len, ebp_identity **out);
-int ebp_identity_from_hd_seed(const uint8_t *seed, size_t seed_len, int sphincs,
+int ebp_identity_from_hd_seed(const uint8_t *seed, size_t seed_len, int profile,
                               uint32_t account, int change, uint32_t index, ebp_identity **out);
 int ebp_identity_from_hd_node(const uint8_t node[64], const uint8_t *path, size_t path_len, ebp_identity **out);
 int ebp_identity_public_json(const ebp_identity *identity, uint8_t **json, size_t *json_len);
@@ -234,8 +244,12 @@ enum ebp_pq_algorithm {
     EBP_SLH_DSA_SHA2_256F = 12, EBP_SLH_DSA_SHAKE_128F = 13,
     EBP_SLH_DSA_SHAKE_128S = 14, EBP_SLH_DSA_SHAKE_192F = 15,
     EBP_SLH_DSA_SHAKE_192S = 16, EBP_SLH_DSA_SHAKE_256F = 17,
-    EBP_SLH_DSA_SHAKE_256S = 18
+    EBP_SLH_DSA_SHAKE_256S = 18, EBP_HQC_5_V5_1 = 19
 };
+#define EBP_HQC_5_PUBLIC_KEY_LENGTH 7237u
+#define EBP_HQC_5_CIPHERTEXT_LENGTH 14421u
+#define EBP_HQC_5_SEED_LENGTH 32u
+void ebp_set_experimental_hqc_enabled(int enabled);
 void ebp_secure_free(void *p, size_t len);
 int ebp_pq_keygen(int algorithm, const uint8_t *seed, size_t seed_len,
                   uint8_t **pub, size_t *pub_len, uint8_t **priv, size_t *priv_len);

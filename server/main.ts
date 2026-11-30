@@ -257,7 +257,8 @@ async function handleRequest(req: Request, connInfo?: ConnInfo): Promise<Respons
     }
 
     if (req.method === "POST" && url.pathname === "/api/v1/identity") {
-      return respond(attachCors(await handlePostIdentity(req, db), corsHeaders));
+      const experimentalHqc = Deno.env.get("EBP_ENABLE_HQC") === "true";
+      return respond(attachCors(await handlePostIdentity(req, db, experimentalHqc), corsHeaders));
     }
 
     if (req.method === "POST" && url.pathname === "/api/v1/detail") {

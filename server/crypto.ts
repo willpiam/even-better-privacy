@@ -4,6 +4,7 @@ import {
   computeIdentityFingerprint as computeIdentityFingerprintBech32,
   computeIdentityMerkleRootRaw,
   computeSigningLeafRaw,
+  type IdentityFingerprintInput,
 } from "../core/Fingerprint.ts";
 import { hexToBytes, toHex } from "../core/Hex.ts";
 export {
@@ -48,25 +49,11 @@ export function computeEncryptionRawFingerprint(
   return computeEncryptionLeafRaw("kyber", encryptionKey);
 }
 
-export function computeIdentityFingerprint(input: {
-  signingKeyType: "dilithium" | "sphincs";
-  encryptionKeyType: "kyber";
-  signingKey?: string;
-  signingKeyHash?: string;
-  encryptionKey?: string;
-  encryptionKeyHash?: string;
-}): string {
+export function computeIdentityFingerprint(input: IdentityFingerprintInput): string {
   return computeIdentityFingerprintBech32(input);
 }
 
-export function computeIdentityMerkleRoot(input: {
-  signingKeyType: "dilithium" | "sphincs";
-  encryptionKeyType: "kyber";
-  signingKey?: string;
-  signingKeyHash?: string;
-  encryptionKey?: string;
-  encryptionKeyHash?: string;
-}): Uint8Array {
+export function computeIdentityMerkleRoot(input: IdentityFingerprintInput): Uint8Array {
   return computeIdentityMerkleRootRaw(input);
 }
 

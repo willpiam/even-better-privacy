@@ -11,6 +11,7 @@ The shared TypeScript application logic in `common/` is outside this port.
 | Argon2id and password AES v4 | Implemented | Derived key comparisons and ciphertext exchange |
 | ML-DSA-87, SLH-DSA-SHA2-256s, ML-KEM-1024 | Low-level primitives implemented | Seeded key byte comparisons, signatures and KEM in both directions |
 | Other exposed PQ variants | Raw signing and KEM primitives implemented | Seeded keys, signatures and encapsulations exchanged for each TypeScript-exposed variant |
+| Experimental HQC-5 v5.1 | Portable reference implementation, enabled by `ebp_set_experimental_hqc_enabled(1)` | HD identities, private storage, and mixed HQC and ML-KEM recipient envelopes |
 | Fingerprints | Public-key fingerprint generation implemented | Both current profiles compared with TypeScript |
 | Purpose-bound signature envelopes | Implemented for text messages | All four purposes and TypeScript Identity signatures exchanged in both directions |
 | Single-recipient signature envelope | Implemented | Compared with TypeScript; recipient-bound signature checked |

@@ -1,6 +1,7 @@
 import {Identity} from '../../core/Identity';
+import {setExperimentalHqcEnabled} from '../../core/Hqc';
 import {sha256Hex} from '../../core/MessageHash';
-import {decodeNfcContact} from '../src/services/contactNfc';
+import {decodeNfcContact, MAX_NFC_PAYLOAD_BYTES} from '../src/services/contactNfc';
 import {
   ContactQrScanner,
   encodeContactQr,
@@ -8,6 +9,32 @@ import {
 } from '../src/services/contactQr';
 
 describe('contact QR exchange', () => {
+  test('recovers the longer HQC-5 contact from reordered QR frames', async () => {
+    await setExperimentalHqcEnabled(true);
+    try {
+      const {summary} = new Identity('dilithium', 'hqc');
+      const email = 'alice@example.test';
+      const frames = encodeContactQr(summary, 'Alice', email);
+      const scanner = new ContactQrScanner();
+      expect(frames.length).toBeGreaterThan(9);
+      expect(frames[0]).toMatch(/^EBP-CONTACT-3:/);
+      expect(frames.join('\n').length).toBeLessThanOrEqual(MAX_NFC_PAYLOAD_BYTES);
+      expect(decodeNfcContact(frames.join('\n')).identity.fingerprint).toBe(summary.fingerprint);
+      const received = [...frames].reverse().map(frame => scanner.add(frame));
+      expect(received.at(-1)?.contact).toMatchObject({
+        name: 'Alice',
+        email,
+        identity: {
+          fingerprint: summary.fingerprint,
+          encryptionKeyType: 'hqc',
+          encryptionKey: summary.encryptionKey,
+        },
+      });
+    } finally {
+      await setExperimentalHqcEnabled(false);
+    }
+  });
+
   test.each([
     ['dilithium', undefined],
     ['dilithium', 'Alice@example.test'],

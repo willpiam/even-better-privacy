@@ -19,11 +19,13 @@ export interface CLIContext {
   contactsDir: string;
   currentIdentity: string;
   server?: string;
+  experimentalHqc?: boolean;
 }
 
 export interface CLIState {
   currentIdentity: string;
   server?: string;
+  experimentalHqc?: boolean;
 }
 
 type AuthenticatedCLIState = {
@@ -200,6 +202,7 @@ export async function getContext(
     contactsDir: `${identityDir}/contacts`,
     currentIdentity,
     server,
+    ...(state?.experimentalHqc === true ? { experimentalHqc: true } : {}),
   };
 }
 

@@ -1,4 +1,5 @@
 import {Identity, validatePassword} from '../ebpCore';
+import type {EncryptionKeyOptions} from '../../../core/Keys';
 import type {SigningType, StoredIdentityMeta} from '../types';
 import {getEnforcePasswordPolicy} from './settings';
 import {persistIdentity} from './storage';
@@ -37,6 +38,7 @@ export async function createRandomIdentity(params: {
   name: string;
   password: string;
   signingType: SigningType;
+  encryptionType?: EncryptionKeyOptions;
   overwrite?: boolean;
 }): Promise<StoredIdentityMeta> {
   if (!['dilithium', 'sphincs'].includes(params.signingType)) {
@@ -52,7 +54,7 @@ export async function createRandomIdentity(params: {
     throw new Error(passwordCheck.reason);
   }
 
-  const identity = new Identity(params.signingType, 'kyber');
+  const identity = new Identity(params.signingType, params.encryptionType ?? 'kyber');
   return persistIdentity({
     name: params.name,
     password: params.password,

@@ -12,6 +12,7 @@ static size_t kem_ciphertext_len(int alg) {
     if (alg == EBP_ML_KEM_512) return 768;
     if (alg == EBP_ML_KEM_768) return 1088;
     if (alg == EBP_ML_KEM_1024) return 1568;
+    if (alg == EBP_HQC_5_V5_1) return EBP_HQC_5_CIPHERTEXT_LENGTH;
     return 0;
 }
 int ebp_kem_encrypt_variant(int alg, const uint8_t *pub, size_t pub_len, const uint8_t *plain, size_t plain_len,

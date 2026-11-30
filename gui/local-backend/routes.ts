@@ -19,6 +19,7 @@ import { handlePublicationRoutes } from "./publication-routes.ts";
 import { handleDirectoryRoutes } from "./directory-routes.ts";
 import { handleRevocationRoutes } from "./revocation-routes.ts";
 import { handleSystemFilesRoutes } from "./system-files-routes.ts";
+import { HqcDisabledError } from "../../core/Hqc.ts";
 
 const routeHandlers = [
   handleSystemRoutes,
@@ -57,6 +58,7 @@ async function handleRequestInternal(req: Request): Promise<Response> {
     }
     return json({ error: "not found" }, STATUS.NotFound);
   } catch (err) {
+    if (err instanceof HqcDisabledError) return json({ error: err.message }, STATUS.BadRequest);
     if (err instanceof HttpError) {
       return json(
         { error: err.message, details: err.details ?? undefined },

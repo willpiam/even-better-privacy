@@ -7,6 +7,8 @@ from ebp_core import create_email_attachment, parse_email_attachment, parse_encr
 from ebp_core import unsigned_hierarchy_certificate, hierarchy_signature_payload, sign_hierarchy_part, encode_hierarchy_certificate, decode_hierarchy_certificate, decode_hierarchy_draft, unsigned_revocation_certificate, revocation_signature_payload, encode_revocation_certificate, decode_revocation_certificate
 
 request = json.load(sys.stdin)
+if request.get("experimental_hqc") == "yes":
+    ebp_core.set_experimental_hqc_enabled(True)
 key = bytes.fromhex(request.get("key", ""))
 aad = request.get("aad", "").encode("utf-8")
 try:

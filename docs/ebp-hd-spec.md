@@ -189,6 +189,16 @@ Seed lengths:
 - `sphincs`: 96 bytes for `slh_dsa_sha2_256s.keygen(seed)`.
 - `kyber`: 64 bytes for `ml_kem1024.keygen(seed)`.
 
+### Experimental HQC-5 profiles
+
+With experimental HQC enabled, `dilithium-hqc'` and `sphincs-hqc'`
+use hardened profile indices 2 and 3. The signing seed uses the full profile
+name in the signing domain above, with lengths of 32 and 96 bytes
+respectively. The KEM seed uses `ebp-hd-v1:leaf:hqc-5-v5.1:kem-seed` as HKDF
+info and produces the 32-byte HQC-5 v5.1 master seed. The resulting
+fingerprints use `ebp_testdh` and `ebp_testsh` respectively. Record the
+experimental profile and specification version with the recovery path.
+
 ## Storage
 
 HD-derived identities are written using the existing identity storage format.

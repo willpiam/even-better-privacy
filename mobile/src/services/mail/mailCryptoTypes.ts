@@ -14,4 +14,5 @@ export type MailCryptoResult = {
 export type MailCryptoInput = Omit<MailCryptoRequest, 'identityName'> & {
   raw: string;
   key: number[];
+  experimentalHqc?: boolean;
 };

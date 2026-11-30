@@ -1,6 +1,7 @@
 import { DilithiumSigningKey } from "../../core/Dilithium.ts";
 import { SphincsSigningKey } from "../../core/Sphincs.ts";
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import {
   buildMessageHashEnvelopeFromHash,
   sha256Hex,
@@ -191,14 +192,14 @@ export function parseVerifyInput(
     const encryptionKey = candidate.encryptionKey;
     const encryptionKeyHash = candidate.encryptionKeyHash;
     if (
-      encryptionKeyType === "kyber" &&
+      isEncryptionKeyType(encryptionKeyType) &&
       ((typeof encryptionKey === "string" && encryptionKey) ||
         (typeof encryptionKeyHash === "string" && encryptionKeyHash))
     ) {
       try {
         computedFingerprint = computeIdentityFingerprint({
           signingKeyType,
-          encryptionKeyType: "kyber",
+          encryptionKeyType,
           signingKey,
           encryptionKey: typeof encryptionKey === "string"
             ? encryptionKey

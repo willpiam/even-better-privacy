@@ -1,9 +1,10 @@
 import type { IdentityState as CoreIdentityState } from "../core/StateHash.ts";
+import type { EncryptionKeyOptions } from "../core/Keys.ts";
 
 export type IdentityRow = {
   fingerprint: string;
   signing_key_type: "dilithium" | "sphincs";
-  encryption_key_type: "kyber";
+  encryption_key_type: EncryptionKeyOptions;
   signing_key: string;
   encryption_key: string;
   signing_key_details: Record<string, unknown> | null;

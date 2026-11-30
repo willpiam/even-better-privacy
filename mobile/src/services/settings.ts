@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {DEFAULT_SERVER_URL} from '../config/constants';
+import {isExperimentalHqcEnabled, setExperimentalHqcEnabled} from '../../../core/Hqc';
 import {
   booleanPrefToStorage,
   clampAutoLockMinutes,
@@ -26,6 +27,7 @@ export {
 } from './settingsLogic';
 
 const SERVER_URL_KEY = 'ebp.server_url';
+const EXPERIMENTAL_HQC_KEY = 'ebp.identity.experimentalHqc';
 /** Matches GUI localStorage key `ebp.identity.enforcePasswordPolicy`. */
 export const ENFORCE_PASSWORD_POLICY_KEY = 'ebp.identity.enforcePasswordPolicy';
 export const MAIL_RENDER_HTML_KEY = 'ebp.mail.renderHtml';
@@ -54,6 +56,21 @@ export async function getServerUrl(): Promise<string> {
 export async function setServerUrl(next: string): Promise<void> {
   const clean = requireNonEmptyServerUrl(next);
   await AsyncStorage.setItem(SERVER_URL_KEY, clean);
+}
+
+export async function getExperimentalHqc(): Promise<boolean> {
+  return getBooleanPref(EXPERIMENTAL_HQC_KEY, false);
+}
+
+export async function setExperimentalHqc(value: boolean): Promise<void> {
+  const previous = isExperimentalHqcEnabled();
+  await setExperimentalHqcEnabled(value);
+  try {
+    await setBooleanPref(EXPERIMENTAL_HQC_KEY, value);
+  } catch (error) {
+    await setExperimentalHqcEnabled(previous);
+    throw error;
+  }
 }
 
 export async function getEnforcePasswordPolicy(): Promise<boolean> {

@@ -17,6 +17,7 @@ import {
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {sendEbpMail, sendPlainMail} from '../services/mail/ebpMail';
 import {readUnlockedIdentityStorage} from '../services/storage';
+import {isExperimentalHqcEnabled} from '../../../core/Hqc';
 import {
   createSendQueue,
   type MailSendQueue,
@@ -132,7 +133,7 @@ export default function MailSendProvider({
         return new Promise((resolve, reject) => {
           serial.current += 1;
           setWork({
-            input: {...request, raw, key: Array.from(key)},
+            input: {...request, raw, key: Array.from(key), experimentalHqc: isExperimentalHqcEnabled()},
             resolve: result => {
               setWork(null);
               resolve(result);

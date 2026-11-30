@@ -1,5 +1,6 @@
 import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
 import {computeExternalFingerprint} from '../../../core/Fingerprint.ts';
+import {isEncryptionKeyType} from '../../../core/KemProfiles.ts';
 
 export function fingerprintFromPublicIdentity(
   publicIdentity: Record<string, unknown>,
@@ -29,7 +30,7 @@ export function fingerprintFromPublicIdentity(
   if ((!signingKey && !signingKeyHash) || !signingKeyType) {
     throw new Error('public identity missing signing key or hash');
   }
-  if ((!encryptionKey && !encryptionKeyHash) || encryptionKeyType !== 'kyber') {
+  if ((!encryptionKey && !encryptionKeyHash) || !isEncryptionKeyType(encryptionKeyType)) {
     throw new Error('public identity missing encryption key or hash');
   }
   if (!['dilithium', 'sphincs'].includes(signingKeyType)) {
@@ -48,7 +49,7 @@ export function fingerprintFromPublicIdentity(
       {variant: 'ml_dsa87'},
     encryptionKey,
     encryptionKeyHash: encryptionKeyHash || undefined,
-    encryptionKeyType: 'kyber',
+    encryptionKeyType,
     encryptionKeyDetails:
       (publicIdentity.encryptionKeyDetails as ExternalIdentity['encryptionKeyDetails']) ??
       {variant: 'ml_kem1024'},

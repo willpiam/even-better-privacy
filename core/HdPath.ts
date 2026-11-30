@@ -1,4 +1,10 @@
-export type HdProfile = "dilithium" | "sphincs";
+import type { EncryptionKeyOptions, SigningKeyOptions } from "./Keys.ts";
+
+export type HdProfile =
+  | "dilithium"
+  | "sphincs"
+  | "dilithium-hqc"
+  | "sphincs-hqc";
 export type HdChange = "external" | "internal";
 
 export const EBP_HD_VERSION = "ebp-hd-v1";
@@ -23,12 +29,32 @@ export type HdPath = {
 const PROFILE_INDEX: Record<HdProfile, number> = {
   dilithium: 0,
   sphincs: 1,
+  "dilithium-hqc": 2,
+  "sphincs-hqc": 3,
 };
 
 const INDEX_PROFILE: Record<number, HdProfile> = {
   0: "dilithium",
   1: "sphincs",
+  2: "dilithium-hqc",
+  3: "sphincs-hqc",
 };
+
+export function isHdProfile(value: unknown): value is HdProfile {
+  return typeof value === "string" && Object.hasOwn(PROFILE_INDEX, value);
+}
+
+export function hdSigningKeyType(profile: HdProfile): SigningKeyOptions {
+  return profile === "sphincs" || profile === "sphincs-hqc"
+    ? "sphincs"
+    : "dilithium";
+}
+
+export function hdEncryptionKeyType(profile: HdProfile): EncryptionKeyOptions {
+  return profile === "dilithium-hqc" || profile === "sphincs-hqc"
+    ? "hqc"
+    : "kyber";
+}
 
 export function profileToIndex(profile: HdProfile): number {
   return PROFILE_INDEX[profile];
@@ -52,7 +78,7 @@ function parseSegment(token: string, position: number): HdPathSegment {
     if (!hardened) throw new Error("EBP purpose segment must be hardened");
     return { label: "ebp", index: EBP_HD_PURPOSE_INDEX, hardened };
   }
-  if (position === 1 && (bare === "dilithium" || bare === "sphincs")) {
+  if (position === 1 && isHdProfile(bare)) {
     if (!hardened) throw new Error("HD profile segment must be hardened");
     return { label: bare, index: profileToIndex(bare), hardened };
   }
@@ -106,7 +132,10 @@ export function parseHdPath(path: string): HdPath {
   const segments = tokens.map(parseSegment);
   const profile = INDEX_PROFILE[segments[1].index];
   if (!profile) {
-    throw new Error("HD profile segment must be dilithium' or sphincs'");
+    throw new Error("Invalid HD profile segment");
+  }
+  if (hdEncryptionKeyType(profile) === "hqc" && !segments[1].hardened) {
+    throw new Error("HQC HD profile segment must be hardened");
   }
   const change = indexToChange(segments[3].index);
   return {

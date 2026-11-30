@@ -1,3 +1,4 @@
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import { type ExternalIdentity, Identity } from "../../core/Identity.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
 import { buildMailAuthenticityFields } from "../../common/MailAuthenticity.ts";
@@ -247,7 +248,7 @@ export async function handleMessageRoutes(
           "public identity has invalid signing key type",
         );
       }
-      if (encryptionKeyType !== "kyber") {
+      if (!isEncryptionKeyType(encryptionKeyType)) {
         throw new HttpError(
           STATUS.BadRequest,
           "public identity has invalid encryption key type",
@@ -264,7 +265,7 @@ export async function handleMessageRoutes(
           { variant: "ml_dsa87" },
         encryptionKey,
         encryptionKeyHash: encryptionKeyHash || undefined,
-        encryptionKeyType: "kyber",
+        encryptionKeyType,
         encryptionKeyDetails: (candidate
           .encryptionKeyDetails as ExternalIdentity[
             "encryptionKeyDetails"
@@ -337,7 +338,7 @@ export async function handleMessageRoutes(
         "public identity has invalid signing key type",
       );
     }
-    if (encryptionKeyType !== "kyber") {
+    if (!isEncryptionKeyType(encryptionKeyType)) {
       throw new HttpError(
         STATUS.BadRequest,
         "public identity has invalid encryption key type",
@@ -355,7 +356,7 @@ export async function handleMessageRoutes(
         { variant: "ml_dsa87" },
       encryptionKey,
       encryptionKeyHash: encryptionKeyHash || undefined,
-      encryptionKeyType: "kyber",
+      encryptionKeyType,
       encryptionKeyDetails: (candidate
         .encryptionKeyDetails as ExternalIdentity[
           "encryptionKeyDetails"
@@ -666,7 +667,7 @@ export async function handleMessageRoutes(
             signingKeyType: data.signingKeyType === "sphincs"
               ? "sphincs"
               : "dilithium",
-            encryptionKeyType: "kyber",
+            encryptionKeyType: data.encryptionKeyType === "hqc" ? "hqc" : "kyber",
             signingKey: data.signingKey,
             encryptionKey: data.encryptionKey,
             signingKeyDetails: (data
@@ -704,7 +705,7 @@ export async function handleMessageRoutes(
             ? embeddedIdentity.fingerprint
             : "",
           signingKeyType,
-          encryptionKeyType: "kyber",
+          encryptionKeyType: embeddedIdentity.encryptionKeyType === "hqc" ? "hqc" : "kyber",
           signingKey,
           encryptionKey,
           signingKeyDetails: (embeddedIdentity

@@ -7,12 +7,14 @@ import {
   AUTO_LOCK_MINUTE_OPTIONS,
   getAutoLockMinutes,
   getEnforcePasswordPolicy,
+  getExperimentalHqc,
   getMailIncludePublicKeys,
   getMailTestMode,
   getMailRenderHtml,
   getServerUrl,
   setAutoLockMinutes,
   setEnforcePasswordPolicy,
+  setExperimentalHqc,
   setMailIncludePublicKeys,
   setMailTestMode,
   setMailRenderHtml,
@@ -40,6 +42,8 @@ type Props = NativeStackScreenProps<MoreStackParamList, 'Settings'>;
 export default function SettingsScreen({navigation}: Props): JSX.Element {
   const [serverUrl, setServerUrlValue] = useState('');
   const [enforcePasswordPolicy, setEnforcePasswordPolicyValue] = useState(true);
+  const [experimentalHqc, setExperimentalHqcValue] = useState(false);
+  const [savingHqc, setSavingHqc] = useState(false);
   const [autoLockMinutes, setAutoLockMinutesValue] = useState(15);
   const [mailRenderHtml, setMailRenderHtmlValue] = useState(false);
   const [mailIncludePublicKeys, setMailIncludePublicKeysValue] = useState(true);
@@ -52,7 +56,7 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
     useCallback(() => {
       installIdentityUnlockWatcher();
       void (async () => {
-        const [url, enforce, lockMinutes, renderHtml, includeKeys, testMode] =
+        const [url, enforce, lockMinutes, renderHtml, includeKeys, testMode, hqc] =
           await Promise.all([
             getServerUrl(),
             getEnforcePasswordPolicy(),
@@ -60,6 +64,7 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
             getMailRenderHtml(),
             getMailIncludePublicKeys(),
             getMailTestMode(),
+            getExperimentalHqc(),
           ]);
         setServerUrlValue(url);
         setEnforcePasswordPolicyValue(enforce);
@@ -67,6 +72,7 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
         setMailRenderHtmlValue(renderHtml);
         setMailIncludePublicKeysValue(includeKeys);
         setMailTestModeValue(testMode);
+        setExperimentalHqcValue(hqc);
       })();
     }, []),
   );
@@ -93,6 +99,18 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
       setSavingTestMode(false);
+    }
+  };
+
+  const saveHqc = async (value: boolean) => {
+    setSavingHqc(true);
+    try {
+      await setExperimentalHqc(value);
+      setExperimentalHqcValue(value);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSavingHqc(false);
     }
   };
 
@@ -141,6 +159,14 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
 
       <SectionTitle>Identity</SectionTitle>
       <ListSection>
+        <SettingsSwitch
+          label="Enable experimental HQC-5"
+          description="HQC identities use ebp_test fingerprints."
+          testID="settings-experimental-hqc"
+          value={experimentalHqc}
+          disabled={savingHqc}
+          onValueChange={value => void saveHqc(value)}
+        />
         <SettingsSwitch
           label="Enforce password policy"
           showDivider={false}
@@ -226,13 +252,15 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
 
 function SettingsSwitch({
   label,
+  description,
   showDivider,
   ...props
-}: SwitchProps & {label: string; showDivider?: boolean}) {
+}: SwitchProps & {label: string; description?: string; showDivider?: boolean}) {
   const {accent} = usePlaceTheme();
   return (
     <ListRow
       title={label}
+      subtitle={description}
       showDivider={showDivider}
       right={
         <Switch

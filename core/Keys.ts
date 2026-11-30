@@ -21,5 +21,5 @@ export abstract class AsymmetricEncryptionKey extends AsymmetricKey {
 
 
 export type SigningKeyOptions = 'dilithium' | 'sphincs';
-export type EncryptionKeyOptions = 'kyber';
+export type EncryptionKeyOptions = 'kyber' | 'hqc';
 

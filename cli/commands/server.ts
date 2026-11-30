@@ -1,3 +1,4 @@
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import {terminalText} from "../terminal.ts";
 import { mergeContactRefresh } from "../../common/Contacts.ts";
 import { readJsonOptional, withFileLock } from "../json-store.ts";
@@ -196,7 +197,7 @@ export async function cmdFetchIdentity(
     console.error("Invalid identity payload from server: signingKeyType");
     Deno.exit(1);
   }
-  if (b?.encryptionKeyType !== "kyber") {
+  if (!isEncryptionKeyType(b?.encryptionKeyType)) {
     console.error("Invalid identity payload from server: encryptionKeyType");
     Deno.exit(1);
   }
@@ -205,7 +206,7 @@ export async function cmdFetchIdentity(
     ...(b as ExternalIdentity),
     fingerprint: b?.fingerprint ?? fingerprint,
     signingKeyType: b?.signingKeyType ?? "dilithium",
-    encryptionKeyType: b?.encryptionKeyType ?? "kyber",
+    encryptionKeyType: b.encryptionKeyType,
     signingKey: b?.signingKey ?? "",
     encryptionKey: b?.encryptionKey ?? "",
     signingKeyDetails:

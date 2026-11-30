@@ -48,6 +48,9 @@ void ebp_identity_free(ebp_identity *id) {
     json_decref(id->public_data); OPENSSL_cleanse(id, sizeof(*id)); free(id);
 }
 int ebp_identity_is_private(const ebp_identity *id) { return id && id->sign_priv && id->kem_priv; }
+static const char *kem_type(int algorithm) {
+    return algorithm == EBP_HQC_5_V5_1 ? "hqc" : "kyber";
+}
 static int sign_alg(int sphincs) { return sphincs ? EBP_SLH_DSA_SHA2_256S : EBP_ML_DSA_87; }
 typedef struct { int algorithm; const char *name; size_t public_len; int sphincs; } identity_variant;
 static const identity_variant *identity_variant_info(int algorithm) {
@@ -59,19 +62,21 @@ static const identity_variant *identity_variant_info(int algorithm) {
         {EBP_SLH_DSA_SHAKE_128F,"slh_dsa_shake_128f",32,1}, {EBP_SLH_DSA_SHAKE_128S,"slh_dsa_shake_128s",32,1},
         {EBP_SLH_DSA_SHAKE_192F,"slh_dsa_shake_192f",48,1}, {EBP_SLH_DSA_SHAKE_192S,"slh_dsa_shake_192s",48,1},
         {EBP_SLH_DSA_SHAKE_256F,"slh_dsa_shake_256f",64,1}, {EBP_SLH_DSA_SHAKE_256S,"slh_dsa_shake_256s",64,1},
-        {EBP_ML_KEM_512,"ml_kem512",800,-1}, {EBP_ML_KEM_768,"ml_kem768",1184,-1}, {EBP_ML_KEM_1024,"ml_kem1024",1568,-1}
+        {EBP_ML_KEM_512,"ml_kem512",800,-1}, {EBP_ML_KEM_768,"ml_kem768",1184,-1}, {EBP_ML_KEM_1024,"ml_kem1024",1568,-1},
+        {EBP_HQC_5_V5_1,"hqc_5_v5_1",EBP_HQC_5_PUBLIC_KEY_LENGTH,-1}
     };
     for (size_t i=0; i<sizeof(variants)/sizeof(variants[0]); i++) if (variants[i].algorithm==algorithm) return &variants[i];
     return NULL;
 }
 static const identity_variant *identity_variant_by_name(const char *name, int sphincs) {
-    for (int i=EBP_ML_DSA_87; i<=EBP_SLH_DSA_SHAKE_256S; i++) {
+    for (int i=EBP_ML_DSA_87; i<=EBP_HQC_5_V5_1; i++) {
         const identity_variant *v=identity_variant_info(i);
         if (v && v->sphincs==sphincs && name && strcmp(v->name,name)==0) return v;
     }
     return NULL;
 }
 static size_t identity_kem_ciphertext_len(int algorithm) {
+    if (algorithm == EBP_HQC_5_V5_1) return EBP_HQC_5_CIPHERTEXT_LENGTH;
     return algorithm==EBP_ML_KEM_512?768u:algorithm==EBP_ML_KEM_768?1088u:algorithm==EBP_ML_KEM_1024?1568u:0;
 }
 static const char *strfield(const json_t *obj, const char *key) {
@@ -171,7 +176,7 @@ done:
 static int validate_public(ebp_identity *id) {
     json_t *pub=id->public_data, *sign_details, *kem_details;
     const identity_variant *sign_variant,*kem_variant;
-    const char *profile, *fp; uint8_t signing_leaf[32],encryption_leaf[32]; char computed[65];
+    const char *profile, *fp; uint8_t signing_leaf[32],encryption_leaf[32]; char computed[EBP_FINGERPRINT_BUFFER_SIZE];
     if (!json_is_object(pub)) return 0;
     profile=strfield(pub,"signingKeyType");
     if (equals(profile,"dilithium")) id->sphincs=0;
@@ -181,12 +186,14 @@ static int validate_public(ebp_identity *id) {
     sign_variant=identity_variant_by_name(strfield(sign_details,"variant"),id->sphincs);
     kem_variant=identity_variant_by_name(strfield(kem_details,"variant"),-1);
     fp=strfield(pub,"fingerprint");
-    if (!equals(strfield(pub,"encryptionKeyType"),"kyber") ||
-        !sign_variant || !kem_variant ||
+    if (!sign_variant || !kem_variant ||
+        !equals(strfield(pub,"encryptionKeyType"),kem_type(kem_variant->algorithm)) ||
         !resolve_public_leaf(pub,"signingKey","signingKeyHash",1,sign_variant->public_len,&id->sign_pub,&id->sign_pub_len,signing_leaf) ||
         !resolve_public_leaf(pub,"encryptionKey","encryptionKeyHash",0,kem_variant->public_len,&id->kem_pub,&id->kem_pub_len,encryption_leaf) ||
         (!id->sign_pub && !id->kem_pub) ||
-        !ebp_identity_fingerprint_from_leaves(id->sphincs,signing_leaf,encryption_leaf,computed) || !equals(fp,computed)) return 0;
+        (kem_variant->algorithm == EBP_HQC_5_V5_1 && id->kem_pub && (id->kem_pub[id->kem_pub_len-1] & 0xe0u)) ||
+        !ebp_identity_fingerprint_from_leaves_variant(id->sphincs,kem_variant->algorithm,signing_leaf,encryption_leaf,computed) ||
+        !equals(fp,computed)) return 0;
     id->sign_algorithm=sign_variant->algorithm; id->kem_algorithm=kem_variant->algorithm; return 1;
 }
 int ebp_identity_from_public_json(const uint8_t *data, size_t len, ebp_identity **out) {
@@ -207,24 +214,30 @@ done:
 }
 int ebp_identity_from_embedded_json(const uint8_t *data, size_t len, const char *expected, ebp_identity **out) {
     json_error_t error; json_t *obj=NULL,*sign_details,*kem_details; ebp_identity *id=NULL;
-    const char *key; void *iter, *next;
-    uint8_t *sign=NULL,*kem=NULL; size_t sign_len=0,kem_len=0; char fingerprint[65]; int sphincs,ok=0;
+    const char *key, *enc_type; void *iter, *next;
+    uint8_t *sign=NULL,*kem=NULL; size_t sign_len=0,kem_len=0;
+    char fingerprint[EBP_FINGERPRINT_BUFFER_SIZE]; int sphincs,kem_algorithm,ok=0;
     if (!out) return 0;
     *out=NULL;
     if (!data || !len || !(obj=json_loadb((const char *)data,len,JSON_REJECT_DUPLICATES|JSON_ALLOW_NUL,&error)) || !json_is_object(obj)) goto done;
+    enc_type = strfield(obj,"encryptionKeyType");
+    kem_algorithm = equals(enc_type,"hqc") ? EBP_HQC_5_V5_1 : EBP_ML_KEM_1024;
     if ((json_object_get(obj,"signingKeyType") && !equals(strfield(obj,"signingKeyType"),"dilithium") && !equals(strfield(obj,"signingKeyType"),"sphincs")) ||
-        (json_object_get(obj,"encryptionKeyType") && !equals(strfield(obj,"encryptionKeyType"),"kyber")) ||
+        (json_object_get(obj,"encryptionKeyType") && !equals(enc_type,kem_type(kem_algorithm))) ||
         (json_object_get(obj,"fingerprint") && !strfield(obj,"fingerprint"))) goto done;
     sphincs=equals(strfield(obj,"signingKeyType"),"sphincs");
     if (!b64decode(strfield(obj,"signingKey"),&sign,&sign_len) || !hexdecode(strfield(obj,"encryptionKey"),&kem,&kem_len) ||
-        !ebp_identity_fingerprint(sphincs,sign,sign_len,kem,kem_len,fingerprint) || (expected && strcmp(expected,fingerprint)!=0) ||
+        !ebp_identity_fingerprint_variant(sphincs,kem_algorithm,sign,sign_len,kem,kem_len,fingerprint) || (expected && strcmp(expected,fingerprint)!=0) ||
         (strfield(obj,"fingerprint") && *strfield(obj,"fingerprint") && strcmp(strfield(obj,"fingerprint"),fingerprint)!=0)) goto done;
     sign_details=json_object_get(obj,"signingKeyDetails"); kem_details=json_object_get(obj,"encryptionKeyDetails");
     if ((!sign_details || json_is_null(sign_details)) && json_object_set_new(obj,"signingKeyDetails",json_pack("{s:s}","variant",sphincs?"slh_dsa_sha2_256s":"ml_dsa87"))!=0) goto done;
-    if ((!kem_details || json_is_null(kem_details)) && json_object_set_new(obj,"encryptionKeyDetails",json_pack("{s:s}","variant","ml_kem1024"))!=0) goto done;
+    if (!kem_details || json_is_null(kem_details)) {
+        if (kem_algorithm == EBP_HQC_5_V5_1 ||
+            json_object_set_new(obj,"encryptionKeyDetails",json_pack("{s:s}","variant","ml_kem1024"))!=0) goto done;
+    }
     if (json_object_set_new(obj,"fingerprint",json_string(fingerprint))!=0 ||
         json_object_set_new(obj,"signingKeyType",json_string(sphincs?"sphincs":"dilithium"))!=0 ||
-        json_object_set_new(obj,"encryptionKeyType",json_string("kyber"))!=0) goto done;
+        json_object_set_new(obj,"encryptionKeyType",json_string(kem_type(kem_algorithm)))!=0) goto done;
     if ((!json_object_get(obj,"details") || json_is_null(json_object_get(obj,"details"))) && json_object_set_new(obj,"details",json_object())!=0) goto done;
     if ((!json_object_get(obj,"detailsMeta") || json_is_null(json_object_get(obj,"detailsMeta"))) && json_object_set_new(obj,"detailsMeta",json_object())!=0) goto done;
     iter=json_object_iter(obj);
@@ -249,7 +262,7 @@ static int equal_key(const uint8_t *a, size_t alen, const uint8_t *b, size_t ble
 }
 int ebp_identity_create_variants(int signing_algorithm, int kem_algorithm, const uint8_t *sign_seed, size_t sign_len,
                                  const uint8_t *kem_seed, size_t kem_len, ebp_identity **out) {
-    ebp_identity *id=NULL; char fingerprint[65], *sign=NULL, *kem=NULL; int ok=0;
+    ebp_identity *id=NULL; char fingerprint[EBP_FINGERPRINT_BUFFER_SIZE], *sign=NULL, *kem=NULL; int ok=0;
     const identity_variant *sv=identity_variant_info(signing_algorithm),*kv=identity_variant_info(kem_algorithm);
     if (!out) return 0;
     *out=NULL;
@@ -258,11 +271,11 @@ int ebp_identity_create_variants(int signing_algorithm, int kem_algorithm, const
     id->sphincs=sv->sphincs; id->sign_algorithm=signing_algorithm; id->kem_algorithm=kem_algorithm;
     if (!ebp_pq_keygen(signing_algorithm,sign_seed,sign_len,&id->sign_pub,&id->sign_pub_len,&id->sign_priv,&id->sign_priv_len) ||
         !ebp_pq_keygen(kem_algorithm,kem_seed,kem_len,&id->kem_pub,&id->kem_pub_len,&id->kem_priv,&id->kem_priv_len) ||
-        !ebp_identity_fingerprint(id->sphincs,id->sign_pub,id->sign_pub_len,id->kem_pub,id->kem_pub_len,fingerprint)) goto done;
+        !ebp_identity_fingerprint_variant(id->sphincs,kem_algorithm,id->sign_pub,id->sign_pub_len,id->kem_pub,id->kem_pub_len,fingerprint)) goto done;
     sign=b64encode(id->sign_pub,id->sign_pub_len); kem=hexencode(id->kem_pub,id->kem_pub_len);
     if (!sign || !kem) goto done;
     id->public_data=json_pack("{s:s,s:s,s:s,s:s,s:s,s:{s:s},s:{s:s},s:{},s:i,s:s,s:{},s:i}",
-        "fingerprint",fingerprint, "signingKeyType",id->sphincs?"sphincs":"dilithium", "encryptionKeyType","kyber",
+        "fingerprint",fingerprint, "signingKeyType",id->sphincs?"sphincs":"dilithium", "encryptionKeyType",kem_type(id->kem_algorithm),
         "signingKey",sign, "encryptionKey",kem, "signingKeyDetails","variant",sv->name,
         "encryptionKeyDetails","variant",kv->name, "details", "detailsNonce",0,
         "protocolVersion",PROTOCOL_VERSION, "revokedDetails", "revocationNonce",0);
@@ -276,52 +289,39 @@ int ebp_identity_create(int sphincs, ebp_identity **out) {
     return ebp_identity_create_variants(sign_alg(sphincs),EBP_ML_KEM_1024,NULL,0,NULL,0,out);
 }
 int ebp_identity_from_hd_node(const uint8_t node[64], const uint8_t *path, size_t path_len, ebp_identity **out) {
-    ebp_hd_path parsed; ebp_identity *id=NULL; json_t *provenance=NULL,*path_value=NULL;
-    uint8_t sign_seed[96]={0}, kem_seed[64]={0}; int sphincs,ok=0;
+    ebp_hd_path parsed; ebp_identity *id=NULL; json_t *provenance=NULL;
+    uint8_t sign_seed[96]={0}, kem_seed[64]={0}, *provenance_json=NULL;
+    size_t provenance_len=0;
+    int profile,sphincs,kem_algorithm,ok=0;
     if (!out) return 0;
     *out=NULL;
     if (!node || !ebp_hd_parse_path(path,path_len,&parsed)) return 0;
-    sphincs=(int)parsed.indices[1];
-    if (!ebp_hd_identity_seeds(node,sphincs,sign_seed,sphincs?96:32,kem_seed) ||
-        !ebp_identity_create_variants(sign_alg(sphincs),EBP_ML_KEM_1024,sign_seed,sphincs?96:32,kem_seed,64,&id)) goto done;
-    path_value=json_stringn((const char *)path+parsed.normalized_offset,parsed.normalized_len);
-    provenance=json_pack("{s:s,s:s,s:I,s:s,s:I}","version","ebp-hd-v1",
-                         "profile",sphincs?"sphincs":"dilithium","account",(json_int_t)parsed.indices[2],
-                         "change",parsed.indices[3]?"internal":"external","index",(json_int_t)parsed.indices[4]);
-    if (!path_value || !provenance || json_object_set(provenance,"path",path_value)!=0 ||
-        json_object_set(id->public_data,"hdProvenance",provenance)!=0) goto done;
+    profile=(int)parsed.indices[1];
+    sphincs=profile & 1;
+    kem_algorithm=profile>=2 ? EBP_HQC_5_V5_1 : EBP_ML_KEM_1024;
+    if (!ebp_hd_identity_seeds(node,profile,sign_seed,sphincs?96:32,kem_seed) ||
+        !ebp_identity_create_variants(sign_alg(sphincs),kem_algorithm,sign_seed,sphincs?96:32,
+                                      kem_seed,profile>=2?EBP_HQC_5_SEED_LENGTH:64,&id) ||
+        !ebp_hd_provenance(path,path_len,&provenance_json,&provenance_len)) goto done;
+    provenance=json_loadb((const char *)provenance_json,provenance_len,0,NULL);
+    if (!provenance || json_object_set(id->public_data,"hdProvenance",provenance)!=0) goto done;
     *out=id; id=NULL; ok=1;
 done:
-    json_decref(path_value); json_decref(provenance); ebp_identity_free(id);
+    free(provenance_json); json_decref(provenance); ebp_identity_free(id);
     OPENSSL_cleanse(sign_seed,sizeof(sign_seed)); OPENSSL_cleanse(kem_seed,sizeof(kem_seed)); return ok;
 }
-int ebp_identity_from_hd_seed(const uint8_t *seed, size_t seed_len, int sphincs,
+int ebp_identity_from_hd_seed(const uint8_t *seed, size_t seed_len, int profile,
                               uint32_t account, int change, uint32_t index, ebp_identity **out) {
-    ebp_identity *id=NULL; json_t *provenance=NULL;
-    uint8_t node[64], child[64], sign_seed[96], kem_seed[64];
-    uint32_t segments[5]; char path[96]; int ok=0;
+    uint8_t node[64]={0}, *path=NULL;
+    size_t path_len=0;
+    int derived_profile,ok=0;
     if (!out) return 0;
     *out=NULL;
-    if ((!seed && seed_len) || (sphincs != 0 && sphincs != 1) || (change != 0 && change != 1) ||
-        account >= 0x80000000u || index >= 0x80000000u) return 0;
-    segments[0]=0x80454250u; segments[1]=0x80000000u+(uint32_t)sphincs;
-    segments[2]=0x80000000u+account; segments[3]=(uint32_t)change; segments[4]=index;
-    if (!ebp_hd_master(seed,seed_len,node)) goto done;
-    for (uint32_t i=0; i<5; i++) {
-        if (!ebp_hd_child(node,segments[i],i+1,child)) goto done;
-        memcpy(node,child,sizeof(node));
+    if (ebp_hd_format_path(profile,account,change,index,&path,&path_len) &&
+        ebp_hd_derive_path(seed,seed_len,path,path_len,node,&derived_profile)) {
+        ok=ebp_identity_from_hd_node(node,path,path_len,out);
     }
-    if (!ebp_hd_identity_seeds(node,sphincs,sign_seed,sphincs?96:32,kem_seed) ||
-        !ebp_identity_create_variants(sign_alg(sphincs),EBP_ML_KEM_1024,sign_seed,sphincs?96:32,kem_seed,64,&id)) goto done;
-    snprintf(path,sizeof(path),"m/ebp'/%s'/%u'/%d/%u",sphincs?"sphincs":"dilithium",(unsigned)account,change,(unsigned)index);
-    provenance=json_pack("{s:s,s:s,s:s,s:I,s:s,s:I}","version","ebp-hd-v1","path",path,
-                         "profile",sphincs?"sphincs":"dilithium","account",(json_int_t)account,
-                         "change",change?"internal":"external","index",(json_int_t)index);
-    if (!provenance || json_object_set(id->public_data,"hdProvenance",provenance) != 0) goto done;
-    *out=id; id=NULL; ok=1;
-done:
-    json_decref(provenance); ebp_identity_free(id); OPENSSL_cleanse(node,sizeof(node));
-    OPENSSL_cleanse(child,sizeof(child)); OPENSSL_cleanse(sign_seed,sizeof(sign_seed)); OPENSSL_cleanse(kem_seed,sizeof(kem_seed)); return ok;
+    free(path); OPENSSL_cleanse(node,sizeof(node)); return ok;
 }
 int ebp_identity_public_json(const ebp_identity *id, uint8_t **out, size_t *len) {
     if (!id || !id->public_data) return 0;
@@ -392,7 +392,7 @@ int ebp_identity_store_with_key(const ebp_identity *id, const uint8_t key[32], c
     kem=key_json(identity_variant_info(id->kem_algorithm)->name,id->kem_pub,id->kem_pub_len,id->kem_priv,id->kem_priv_len,1);
     if (!sign || !kem) goto done;
     private_obj=json_pack("{s:s,s:s,s:s,s:s}","signingKey",sign,"encryptionKey",kem,
-                          "signingKeyType",id->sphincs?"sphincs":"dilithium","encryptionKeyType","kyber");
+                          "signingKeyType",id->sphincs?"sphincs":"dilithium","encryptionKeyType",kem_type(id->kem_algorithm));
     if (!private_obj || !(private_text=json_dumps(private_obj,JSON_COMPACT | JSON_ENSURE_ASCII)) ||
         !(aad=storage_aad(id->public_data,3,&aad_len)) ||
         !ebp_aes_encrypt(key,salt,(const uint8_t *)private_text,strlen(private_text),aad,aad_len,&cipher,&cipher_len) ||
@@ -479,7 +479,7 @@ static int identity_load_internal(const uint8_t *data, size_t len, const uint8_t
         private_obj=json_loadb((const char *)plain,plain_len,JSON_REJECT_DUPLICATES,&error);
         if (!json_is_object(private_obj) ||
             !equals(strfield(private_obj,"signingKeyType"),id->sphincs?"sphincs":"dilithium") ||
-            !equals(strfield(private_obj,"encryptionKeyType"),"kyber") ||
+            !equals(strfield(private_obj,"encryptionKeyType"),kem_type(id->kem_algorithm)) ||
             !import_private_json(id,strfield(private_obj,"signingKey"),1) ||
             !import_private_json(id,strfield(private_obj,"encryptionKey"),0)) goto done;
     }

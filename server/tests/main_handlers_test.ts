@@ -11,6 +11,9 @@ import {
 } from "../../core/MessageHash.ts";
 import { getDetailRecord } from "../db/index.ts";
 import { installVerificationSmtp } from "./verification_smtp_fixture.ts";
+import { setExperimentalHqcEnabled } from "../../core/Hqc.ts";
+import { Identity } from "../../core/Identity.ts";
+import { buildIdentityStateFromExternal, computeStateHash, stableStringify } from "../../core/StateHash.ts";
 
 function signHashedMessageForTest(
   message: string,
@@ -71,6 +74,64 @@ async function registerIdentity(mod: MainModule) {
   assertEquals(body.fingerprint, fingerprint);
   return { fingerprint, signingKey };
 }
+
+Deno.test({
+  name: "HQC publication requires the server setting and preserves the test fingerprint",
+  // The SQLite FFI library stays loaded for the lifetime of the test process.
+  sanitizeResources: false,
+  async fn() {
+    const previous = Deno.env.get("EBP_ENABLE_HQC");
+    await setExperimentalHqcEnabled(true);
+    try {
+      Deno.env.delete("EBP_ENABLE_HQC");
+      const identity = new Identity("dilithium", "hqc");
+      const summary = identity.summary;
+      const fromState = null;
+      const toState = computeStateHash(buildIdentityStateFromExternal(summary, {}));
+      await withServer(async mod => {
+        const register = () => mod.handleRequest(new Request("http://localhost/api/v1/identity", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ...summary,
+            fromState,
+            toState,
+            stateSignature: identity.signMessage(stableStringify({ fromState, toState }), ""),
+          }),
+        }));
+        assertEquals((await register()).status, 400);
+        Deno.env.set("EBP_ENABLE_HQC", "true");
+        const response = await register();
+        assertEquals(response.status, 200);
+        assertEquals((await response.json()).fingerprint, summary.fingerprint);
+        const fetched = await mod.handleRequest(
+          new Request(`http://localhost/api/v1/identity/${summary.fingerprint}`),
+        );
+        assertEquals(fetched.status, 200);
+        assertEquals((await fetched.json()).encryptionKeyType, "hqc");
+
+        const message = "A signed HQC identity";
+        const verified = await postVerifySignature(mod, {
+          payload: {
+            type: "ebp-signed-message",
+            message,
+            messageHash: sha256Hex(message),
+            salt: "",
+            signature: identity.signMessage(message, ""),
+            fingerprint: summary.fingerprint,
+          },
+          publicIdentity: summary,
+        });
+        assertEquals(verified.status, 200);
+        assertEquals((await verified.json()).verified, true);
+      });
+    } finally {
+      if (previous === undefined) Deno.env.delete("EBP_ENABLE_HQC");
+      else Deno.env.set("EBP_ENABLE_HQC", previous);
+      await setExperimentalHqcEnabled(false);
+    }
+  },
+});
 
 async function postDetail(
   mod: MainModule,

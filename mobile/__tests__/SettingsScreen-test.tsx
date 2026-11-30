@@ -14,6 +14,8 @@ jest.mock('../src/services/settings', () => ({
   AUTO_LOCK_MINUTE_OPTIONS: [5, 15],
   getServerUrl: async () => 'https://keys.example',
   getEnforcePasswordPolicy: async () => true,
+  getExperimentalHqc: async () => false,
+  setExperimentalHqc: jest.fn(async () => {}),
   getAutoLockMinutes: async () => 15,
   getMailRenderHtml: async () => false,
   getMailIncludePublicKeys: async () => true,

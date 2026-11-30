@@ -1,9 +1,28 @@
 #include "ebp_core.h"
+#include "hqc-kem.h"
+#include "randombytes.h"
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/params.h>
+#include <openssl/rand.h>
+
+_Static_assert(EBP_HQC_5_PUBLIC_KEY_LENGTH == CRYPTO_PUBLICKEYBYTES, "HQC public key size");
+_Static_assert(EBP_HQC_5_CIPHERTEXT_LENGTH == CRYPTO_CIPHERTEXTBYTES, "HQC ciphertext size");
+_Static_assert(EBP_HQC_5_SEED_LENGTH == CRYPTO_SECRETKEYBYTES, "HQC secret key size");
+_Static_assert(CRYPTO_BYTES == 32, "HQC shared secret size");
+
+static atomic_int experimental_hqc_enabled;
+
+void ebp_set_experimental_hqc_enabled(int enabled) {
+    atomic_store(&experimental_hqc_enabled, enabled == 1);
+}
+
+int randombytes(uint8_t *out, size_t outlen) {
+    return RAND_bytes_ex(NULL, out, outlen, 0) == 1 ? 0 : -1;
+}
 
 void ebp_secure_free(void *p, size_t len) {
     if (p) { OPENSSL_cleanse(p, len); free(p); }
@@ -54,6 +73,16 @@ int ebp_pq_keygen(int alg, const uint8_t *seed, size_t seed_len,
     OSSL_PARAM params[2];
     if (!pub || !priv || !pub_len || !priv_len) return 0;
     *pub = NULL; *priv = NULL; *pub_len = 0; *priv_len = 0;
+    if (alg == EBP_HQC_5_V5_1) {
+        if (!atomic_load(&experimental_hqc_enabled) ||
+            (seed ? seed_len != CRYPTO_SECRETKEYBYTES : seed_len != 0)) return 0;
+        pn = CRYPTO_PUBLICKEYBYTES; sn = CRYPTO_SECRETKEYBYTES;
+        p = malloc(pn); s = malloc(sn);
+        if (!p || !s) goto done;
+        if ((seed ? hqc_kem_keygen_from_seed(p, s, seed) : hqc_kem_keygen(p, s)) != 0) goto done;
+        *pub = p; *pub_len = pn; *priv = s; *priv_len = sn;
+        return 1;
+    }
     if (!name || (!seed && seed_len) || (seed && seed_len != info->seed_len)) return 0;
     ctx = EVP_PKEY_CTX_new_from_name(NULL, name, NULL);
     if (!ctx || EVP_PKEY_keygen_init(ctx) <= 0) goto done;
@@ -77,6 +106,17 @@ int ebp_pq_public_from_private(int alg, const uint8_t *priv, size_t priv_len,
     EVP_PKEY *key = NULL; uint8_t *buf = NULL; size_t len = 0; int ok = 0;
     if (!pub || !pub_len) return 0;
     *pub = NULL; *pub_len = 0;
+    if (alg == EBP_HQC_5_V5_1) {
+        uint8_t tmp[CRYPTO_SECRETKEYBYTES];
+        if (!atomic_load(&experimental_hqc_enabled) || !priv || priv_len != sizeof(tmp)) return 0;
+        buf = malloc(CRYPTO_PUBLICKEYBYTES);
+        if (!buf) return 0;
+        ok = hqc_kem_keygen_from_seed(buf, tmp, priv) == 0;
+        OPENSSL_cleanse(tmp, sizeof(tmp));
+        if (!ok) { free(buf); return 0; }
+        *pub = buf; *pub_len = CRYPTO_PUBLICKEYBYTES;
+        return 1;
+    }
     key = import_key(alg, priv, priv_len, 1);
     if (!key || EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, NULL, 0, &len) <= 0) goto done;
     buf = malloc(len);
@@ -114,6 +154,15 @@ int ebp_pq_encapsulate_variant(int alg, const uint8_t *pub, size_t pub_len, uint
     size_t n = 0, sn = 0; int ok = 0;
     if (!ct || !ct_len || !secret) return 0;
     *ct = NULL; *ct_len = 0; OPENSSL_cleanse(secret, 32);
+    if (alg == EBP_HQC_5_V5_1) {
+        if (!atomic_load(&experimental_hqc_enabled) || !pub ||
+            pub_len != CRYPTO_PUBLICKEYBYTES || (pub[pub_len - 1] & 0xe0u)) return 0;
+        out = malloc(CRYPTO_CIPHERTEXTBYTES);
+        if (!out) return 0;
+        if (hqc_kem_encaps(secret, out, pub) != 0) goto done;
+        *ct = out; *ct_len = CRYPTO_CIPHERTEXTBYTES;
+        return 1;
+    }
     if (!algorithm_info(alg) || !algorithm_info(alg)->kem) return 0;
     key = import_key(alg, pub, pub_len, 0);
     if (!key) goto done;
@@ -131,6 +180,11 @@ int ebp_pq_decapsulate_variant(int alg, const uint8_t *priv, size_t priv_len, co
     EVP_PKEY *key = NULL; EVP_PKEY_CTX *ctx = NULL; size_t n = 32; int ok = 0;
     if (!ct || !secret) return 0;
     OPENSSL_cleanse(secret, 32);
+    if (alg == EBP_HQC_5_V5_1) {
+        return atomic_load(&experimental_hqc_enabled) && priv &&
+            priv_len == CRYPTO_SECRETKEYBYTES && ct_len == CRYPTO_CIPHERTEXTBYTES &&
+            hqc_kem_decaps(secret, priv, ct) == 0;
+    }
     if (!algorithm_info(alg) || !algorithm_info(alg)->kem) return 0;
     key = import_key(alg, priv, priv_len, 1);
     if (!key) goto done;

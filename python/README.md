@@ -67,11 +67,18 @@ must match to decrypt. Only v4 ciphertext is accepted.
 
 The low-level `pq_keygen`, `pq_sign`, `pq_verify`, `pq_encapsulate`, and
 `pq_decapsulate` functions support the TypeScript-exposed ML-DSA, SLH-DSA,
-and ML-KEM variants and operate on raw keys and messages, without managing
+and KEM variants and operate on raw keys and messages, without managing
 identities. They require OpenSSL 3.5 or newer.
 ML-KEM decapsulation uses implicit rejection: a modified, correctly sized
 ciphertext can produce a different secret instead of an error. Authenticate
 the resulting encryption; `encrypt_for_key` and `decrypt_for_key` use AES-GCM.
+
+Experimental HQC-5 v5.1 is disabled by default. Enable it for the process
+with `ebp_core.set_experimental_hqc_enabled(True)`. Use
+`Identity("dilithium-hqc")` or `Identity("sphincs-hqc")` for random keys, or
+pass either profile to `Identity.from_hd_seed` for deterministic recovery.
+The raw KEM algorithm identifier is `HQC_5_V5_1`. HQC-5 also uses implicit
+rejection.
 
 For standard account paths, `hd_identity_seeds` derives raw signing and KEM
 seeds. `hd_node_from_path` derives a node from a supported five-segment path,

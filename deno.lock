@@ -33,6 +33,7 @@
     "npm:@playwright/test@1.58.2": "1.58.2",
     "npm:@playwright/test@^1.58.2": "1.58.2",
     "npm:@types/node@*": "24.2.0",
+    "npm:@webpqc/hqc@0.0.1": "0.0.1",
     "npm:bech32@2": "2.0.0",
     "npm:imapflow@1.2.12": "1.2.12",
     "npm:mailparser@3.9.3": "3.9.3",
@@ -783,6 +784,9 @@
       "dependencies": [
         "undici-types"
       ]
+    },
+    "@webpqc/hqc@0.0.1": {
+      "integrity": "sha512-e33K/DQursUKIEE2D2fUqAyZj++H5eKI5xOtQxIpEaLPAu7br42e0mUjoPPN513veChvaCXwKAJc85N2wbBTCA=="
     },
     "@zone-eu/mailsplit@5.4.8": {
       "integrity": "sha512-eEyACj4JZ7sjzRvy26QhLgKEMWwQbsw1+QZnlLX+/gihcNH07lVPOcnwf5U6UAL7gkc//J3jVd76o/WS+taUiA==",
@@ -3012,6 +3016,7 @@
       "jsr:@std/dotenv@~0.225.5",
       "jsr:@std/http@^1.0.20",
       "npm:@lucid-evolution/lucid@0.4.29",
+      "npm:@webpqc/hqc@0.0.1",
       "npm:bech32@2",
       "npm:imapflow@1.2.12",
       "npm:mailparser@3.9.3",

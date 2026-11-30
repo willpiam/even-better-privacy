@@ -4,6 +4,11 @@ import type { ExternalIdentity } from "./ExternalIdentity.ts";
 import type { EncryptionKeyOptions, SigningKeyOptions } from "./Keys.ts";
 import { bech32 } from "bech32";
 import { concatBytes, hexToBytes, toHex } from "./Hex.ts";
+import {
+  HQC_PUBLIC_KEY_LENGTH,
+  HQC_VARIANT,
+  isValidKemPublicKey,
+} from "./KemProfiles.ts";
 
 export type IdentityFingerprintInput = {
   signingKeyType: SigningKeyOptions;
@@ -15,7 +20,17 @@ export type IdentityFingerprintInput = {
 };
 
 export const FINGERPRINT_BYTE_LENGTH = 32;
-export const FINGERPRINT_HRPS = ["ebpdk", "ebpsk"] as const;
+export const FINGERPRINT_HRPS = [
+  "ebpdk",
+  "ebpsk",
+  "ebp_testdh",
+  "ebp_testsh",
+] as const;
+
+const HRPS: Record<SigningKeyOptions, Record<EncryptionKeyOptions, string>> = {
+  dilithium: { kyber: "ebpdk", hqc: "ebp_testdh" },
+  sphincs: { kyber: "ebpsk", hqc: "ebp_testsh" },
+};
 
 function parseLeafHashHex(hash: string, label: string): Uint8Array {
   const bytes = hexToBytes(hash);
@@ -29,17 +44,13 @@ function getFingerprintHrp(
   signingKeyType: SigningKeyOptions,
   encryptionKeyType: EncryptionKeyOptions,
 ): string {
-  if (encryptionKeyType !== "kyber") {
+  if (signingKeyType !== "dilithium" && signingKeyType !== "sphincs") {
+    throw new Error(`Unsupported signing key type: ${signingKeyType}`);
+  }
+  if (encryptionKeyType !== "kyber" && encryptionKeyType !== "hqc") {
     throw new Error(`Unsupported encryption key type: ${encryptionKeyType}`);
   }
-  switch (signingKeyType) {
-    case "dilithium":
-      return "ebpdk";
-    case "sphincs":
-      return "ebpsk";
-    default:
-      throw new Error(`Unsupported signing key type: ${signingKeyType}`);
-  }
+  return HRPS[signingKeyType][encryptionKeyType];
 }
 
 export function computeSigningLeafRaw(
@@ -50,10 +61,17 @@ export function computeSigningLeafRaw(
 }
 
 export function computeEncryptionLeafRaw(
-  _type: EncryptionKeyOptions,
+  type: EncryptionKeyOptions,
   encryptionPublicKey: string,
 ): Uint8Array {
-  return sha256(hexToBytes(encryptionPublicKey));
+  const bytes = hexToBytes(encryptionPublicKey);
+  if (type === "hqc" && !isValidKemPublicKey(type, HQC_VARIANT, bytes)) {
+    throw new Error("Invalid HQC public key");
+  }
+  if (type === "kyber" && bytes.length === HQC_PUBLIC_KEY_LENGTH) {
+    throw new Error("HQC public keys require an HQC fingerprint");
+  }
+  return sha256(bytes);
 }
 
 function resolveSigningLeafRaw(input: IdentityFingerprintInput): Uint8Array {
@@ -155,8 +173,9 @@ export function shortFingerprint(fp: string): string {
 
 /** Fingerprint for a public identity record (contact / embedded sender). */
 export function computeExternalFingerprint(
-  identity: Pick<ExternalIdentity, "signingKeyType" | "encryptionKeyType"> &
-    Partial<
+  identity:
+    & Pick<ExternalIdentity, "signingKeyType" | "encryptionKeyType">
+    & Partial<
       Pick<
         ExternalIdentity,
         | "signingKey"

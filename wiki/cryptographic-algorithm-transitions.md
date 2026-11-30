@@ -19,7 +19,7 @@ Cryptographic algorithms and key sizes have lifetimes. NIST SP 800-131A Revision
 
 EBP's current asymmetric direction is post-quantum and is grounded in FIPS 203, FIPS 204, and FIPS 205. SP 800-131A Revision 2 predates those final PQC standards, so it should be used as transition-policy context rather than as the source for EBP's ML-KEM, ML-DSA, or SLH-DSA choices.
 
-NIST's March 2025 selection of [[hqc]] as a **backup** KEM illustrates federal **dual-algorithm** planning for general encryption: migrate to finalized 2024 standards (primarily ML-KEM) while a code-based fallback standard is drafted for ~2027 ([[source-nist-hqc-fifth-pq-encryption]]). EBP has not adopted that backup layer yet.
+NIST selected [[hqc]] as a backup KEM in March 2025 while ML-KEM serves as the standardized KEM for general encryption ([[source-nist-hqc-fifth-pq-encryption]]). EBP offers HQC-5 v5.1 behind an experimental setting while standardization continues.
 
 SP 800-57 Part 1, summarized in [[source-sp-800-57-part-1-r5]], complements this with security-strength and cryptoperiod planning.
 

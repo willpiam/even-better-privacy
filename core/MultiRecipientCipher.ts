@@ -1,17 +1,13 @@
 import { gcm } from "@noble/ciphers/aes";
 import { randomBytes } from "@noble/hashes/utils";
 import type { ExternalIdentity } from "./ExternalIdentity.ts";
-import { KyberEncryptionKey } from "./Kyber.ts";
+import { KemEncryptionKey } from "./Kem.ts";
+import { HqcDisabledError } from "./Hqc.ts";
 import { hexToBytes, toHex } from "./Hex.ts";
 
 const CONTENT_KEY_SIZE = 32;
 const NONCE_SIZE = 12;
-
-const CIPHERTEXT_SIZES: Record<string, number> = {
-	ml_kem512: 768,
-	ml_kem768: 1088,
-	ml_kem1024: 1568,
-};
+const TAG_SIZE = 16;
 
 export type RecipientEncapsulation = {
 	fingerprint: string;
@@ -45,11 +41,8 @@ export class MultiRecipientCipher {
 	}
 
 	static wrapContentKeyForRecipient(contentKey: Uint8Array, recipient: ExternalIdentity): RecipientEncapsulation {
-		if (recipient.encryptionKeyType !== "kyber") {
-			throw new Error(`unsupported encryption key type: ${recipient.encryptionKeyType}`);
-		}
-		const wrapped = KyberEncryptionKey.EncryptFor(recipient, toHex(contentKey));
-		const parts = splitKyberCiphertext(wrapped, recipient.encryptionKeyDetails?.variant ?? "ml_kem1024");
+		const key = KemEncryptionKey.forRecipient(recipient);
+		const parts = key.encryptParts(toHex(contentKey));
 		return {
 			fingerprint: recipient.fingerprint,
 			kemCiphertext: toHex(parts.kemCiphertext),
@@ -58,12 +51,18 @@ export class MultiRecipientCipher {
 		};
 	}
 
-	static unwrapContentKey(entry: RecipientEncapsulation, myKey: KyberEncryptionKey): Uint8Array {
+	static unwrapContentKey(entry: RecipientEncapsulation, myKey: KemEncryptionKey): Uint8Array {
+		if (entry.kemCiphertext.length !== myKey.ciphertextLength * 2 ||
+			entry.keyWrapNonce.length !== NONCE_SIZE * 2 ||
+			entry.wrappedContentKey.length !== (CONTENT_KEY_SIZE * 2 + TAG_SIZE) * 2) {
+			throw new Error("failed to unwrap content key");
+		}
 		const packed = `${entry.kemCiphertext}${entry.keyWrapNonce}${entry.wrappedContentKey}`;
 		let contentKeyHex = "";
 		try {
 			contentKeyHex = myKey.decrypt(packed);
-		} catch {
+		} catch (error) {
+			if (error instanceof HqcDisabledError) throw error;
 			throw new Error("failed to unwrap content key");
 		}
 		const contentKey = hexToBytes(contentKeyHex);
@@ -104,25 +103,6 @@ export class MultiRecipientCipher {
 		const decipher = gcm(contentKey, nonce);
 		return decipher.decrypt(ciphertext);
 	}
-}
-
-function splitKyberCiphertext(
-	ciphertextHex: string,
-	variant: string,
-): { kemCiphertext: Uint8Array; nonce: Uint8Array; ciphertext: Uint8Array } {
-	const size = CIPHERTEXT_SIZES[variant];
-	if (!size) {
-		throw new Error(`invalid kyber variant: ${variant}`);
-	}
-	const data = hexToBytes(ciphertextHex);
-	if (data.length <= size + NONCE_SIZE) {
-		throw new Error("invalid wrapped key payload length");
-	}
-	return {
-		kemCiphertext: data.subarray(0, size),
-		nonce: data.subarray(size, size + NONCE_SIZE),
-		ciphertext: data.subarray(size + NONCE_SIZE),
-	};
 }
 
 function dedupeRecipients(recipients: ExternalIdentity[]): ExternalIdentity[] {

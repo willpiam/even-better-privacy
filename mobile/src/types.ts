@@ -1,3 +1,5 @@
+import type {EncryptionKeyOptions} from '../../core/Keys';
+
 export type SigningType = 'dilithium' | 'sphincs';
 
 export type StoredIdentityMeta = {
@@ -5,7 +7,7 @@ export type StoredIdentityMeta = {
   fingerprint: string;
   revoked?: boolean;
   signingKeyType: SigningType;
-  encryptionKeyType: 'kyber';
+  encryptionKeyType: EncryptionKeyOptions;
 };
 
 export type AppState = {
@@ -16,7 +18,7 @@ export type ContactMeta = {
   name: string;
   fingerprint: string;
   signingKeyType: SigningType;
-  encryptionKeyType: 'kyber';
+  encryptionKeyType: EncryptionKeyOptions;
   details: Record<string, [string, string]>;
   detailsMeta?: Record<string, {verified: boolean; verifiedAt: number | null}>;
   revoked?: boolean;
