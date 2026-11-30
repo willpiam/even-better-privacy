@@ -419,6 +419,20 @@ int ebp_identity_store(const ebp_identity *id, const uint8_t *password, size_t p
 }
 static int validate_keypair(int alg, const uint8_t *pub, size_t pub_len, const uint8_t *priv, size_t priv_len) {
     static const uint8_t challenge[] = "ebp::identity-storage::key-check::v1";
+    const identity_variant *variant = identity_variant_info(alg);
+    if (variant && variant->sphincs == 1) {
+        /* FIPS 205 encodes SK.seed || SK.prf || PK.seed || PK.root. */
+        const size_t n = variant->public_len / 2;
+        uint8_t *rebuilt_pub = NULL, *rebuilt_priv = NULL;
+        size_t rebuilt_pub_len = 0, rebuilt_priv_len = 0;
+        int ok = priv_len == 4 * n &&
+            ebp_pq_keygen(alg,priv,3 * n,&rebuilt_pub,&rebuilt_pub_len,&rebuilt_priv,&rebuilt_priv_len) &&
+            equal_key(pub,pub_len,rebuilt_pub,rebuilt_pub_len) &&
+            equal_key(priv,priv_len,rebuilt_priv,rebuilt_priv_len);
+        free(rebuilt_pub);
+        ebp_secure_free(rebuilt_priv,rebuilt_priv_len);
+        return ok;
+    }
     uint8_t *data = NULL, left[32] = {0}, right[32] = {0};
     size_t len = 0; int ok = 0;
     if (identity_kem_ciphertext_len(alg)) {

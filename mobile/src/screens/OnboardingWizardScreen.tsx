@@ -17,7 +17,7 @@ import {randomHex, validatePassword} from '../ebpCore';
 import {createHdIdentity, createHdMnemonic} from '../services/hd';
 import {publishIdentity} from '../services/publish';
 import {getEnforcePasswordPolicy, getMailTestMode, getServerUrl} from '../services/settings';
-import {getCurrentIdentity, listIdentities, setCurrentIdentity} from '../services/storage';
+import {getCurrentIdentity, listIdentities, setCurrentIdentity, unlockIdentity} from '../services/storage';
 import {selectMailAccount} from '../services/mail/accountStore';
 import {
   checkEbpUsername,
@@ -386,6 +386,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
         }
       }
       let name = identityName;
+      const createdNow = !name;
       if (noLattices && name && !await isExperimentalIdentityNamed(name)) {
         throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
       }
@@ -405,10 +406,17 @@ export default function OnboardingWizardScreen(): JSX.Element {
         setIdentityName(name);
         setTask('keys', 'done');
       }
+      let authenticated = false;
+      const unlockForSignup = async () => {
+        if (authenticated) return;
+        await unlockIdentity(name, password);
+        authenticated = true;
+      };
       current = 'publish';
       if (!keysPublished) {
         setTask('publish', 'running');
-        await publishIdentity({identityName: name, password, server});
+        await unlockForSignup();
+        await publishIdentity({identityName: name, server});
         keysPublished = true;
         setPublished(true);
         setTask('publish', 'done');
@@ -416,10 +424,10 @@ export default function OnboardingWizardScreen(): JSX.Element {
       if (paid) {
         await savePendingSignup(signupCheckpoint(name));
         let id = orderId || await rememberedPaymentOrder(server, name, normalizedUsername);
-        if (!id) {
+        if (!id && !createdNow) {
+          await unlockForSignup();
           id = await recoverTestPaymentOrder({
             identityName: name,
-            password,
             username: normalizedUsername,
             domain,
             server,
@@ -427,9 +435,9 @@ export default function OnboardingWizardScreen(): JSX.Element {
         }
         if (!id) {
           if (resuming) throw new Error('No payment order was found. Contact support if you already paid.');
+          await unlockForSignup();
           const created = await createTestPaymentOrder({
             identityName: name,
-            password,
             username: normalizedUsername,
             domain,
             server,
@@ -468,9 +476,9 @@ export default function OnboardingWizardScreen(): JSX.Element {
       }
       current = 'mailbox';
       setTask('mailbox', 'running');
+      await unlockForSignup();
       const res = await signupEbpMailbox({
         identityName: name,
-        password,
         username: normalizedUsername,
         server,
         config: latest,

@@ -58,6 +58,30 @@ test.beforeEach(async ({ page }) => {
   await mockWorkspace(page);
 });
 
+test("local identities render while the key-server directory is pending", async ({ page }) => {
+  let releaseDirectory!: () => void;
+  const directoryGate = new Promise<void>(resolve => { releaseDirectory = resolve; });
+  let directoryRequested = false;
+  await page.route("**/api/v1/context", route => route.fulfill({ json: {
+    currentIdentity: "Personal", server: "https://keys.example.test", protocolVersion: "test",
+  } }));
+  await page.route("https://keys.example.test/**", route => route.fulfill({ status: 404 }));
+  await page.route("**/api/v1/server/identities?**", async route => {
+    directoryRequested = true;
+    await directoryGate;
+    await route.fulfill({ json: { identities: [] } });
+  });
+  try {
+    await page.goto("/#identities");
+    await expect.poll(() => directoryRequested).toBe(true);
+    await expect(page.locator("#identity-list").getByText("Personal", { exact: true })).toBeVisible();
+    await expect(page.locator("#identity-list").getByText("Work", { exact: true })).toBeVisible();
+    await expect(page.locator("#status")).toHaveAttribute("data-kind", "success");
+  } finally {
+    releaseDirectory();
+  }
+});
+
 test("appearance persists and follows the system when requested", async ({ page }) => {
   await page.goto("/#settings");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

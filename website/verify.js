@@ -21,6 +21,7 @@ const resultSummary = document.getElementById("result-summary");
 const resultSection = document.getElementById("result-section");
 const resultJson = document.getElementById("result-json").querySelector("code");
 const signerDetails = document.getElementById("signer-details");
+let activeVerification;
 
 async function readFileAsJson(file) {
   const text = await file.text();
@@ -213,10 +214,42 @@ publicFileInput.addEventListener("change", async () => {
 });
 
 clearButton?.addEventListener("click", () => {
+  activeVerification?.abort();
+  activeVerification = undefined;
+  verifyButton.disabled = false;
+  verifyButton.textContent = "Verify";
   resetVerifierForm();
 });
 
+async function updateAdvisory(serverBase, requestBody, report, controller) {
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const res = await fetch(`${serverBase}/api/v1/verify-signature`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(requestBody),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return;
+    }
+    const body = await res.json();
+    if (controller.signal.aborted) return;
+    report.serverAdvisory = Boolean(body?.verified);
+    report.serverConsistent = report.serverAdvisory === report.verified;
+    resultJson.textContent = JSON.stringify(report, null, 2);
+  } catch {
+    // The local verdict is already displayed.
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 verifyButton.addEventListener("click", async () => {
+  activeVerification?.abort();
+  const controller = new AbortController();
+  activeVerification = controller;
   verifyButton.disabled = true;
   verifyButton.textContent = "Verifying...";
   resultSummary.textContent = "Verifying...";
@@ -315,6 +348,7 @@ verifyButton.addEventListener("click", async () => {
       };
       requestBody.payload = detachedPayload;
       requestBody.message = reconstructedMessage;
+      if (controller.signal.aborted) return;
       if (fileReconstructedMessageInput) {
         fileReconstructedMessageInput.value = reconstructedMessage;
         if (reconstructedLabel) {
@@ -370,7 +404,7 @@ verifyButton.addEventListener("click", async () => {
           `${serverBase}/api/v1/identity/${
             encodeURIComponent(effectivePayload.fingerprint)
           }`,
-          { method: "GET" },
+          { method: "GET", signal: controller.signal },
         );
         if (lookup.ok) {
           signerIdentity = await lookup.json();
@@ -382,6 +416,7 @@ verifyButton.addEventListener("click", async () => {
       }
     }
 
+    if (controller.signal.aborted) return;
     if (!signerIdentity) {
       throw new Error(
         "Could not obtain the signer's public identity. Paste a public identity JSON or ensure the signer is published on the configured server.",
@@ -440,31 +475,11 @@ verifyButton.addEventListener("click", async () => {
       );
     }
 
-    // Optionally cross-check against the server's advisory "verified"
-    // flag. A mismatch is informational only — the client result is the
-    // authoritative answer.
-    let serverAdvisory = null;
-    try {
-      const res = await fetch(`${serverBase}/api/v1/verify-signature`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(requestBody),
-      });
-      if (res.ok) {
-        const body = await res.json();
-        serverAdvisory = Boolean(body?.verified);
-      }
-    } catch {
-      // ignore
-    }
-
     const report = {
       verified: clientVerified,
       verifiedBy: "client",
-      serverAdvisory,
-      serverConsistent: serverAdvisory === null
-        ? null
-        : serverAdvisory === clientVerified,
+      serverAdvisory: null,
+      serverConsistent: null,
       signerFingerprint: fingerprintCheck.computedFingerprint ||
         (signerIdentity?.fingerprint ?? null),
       signerFingerprintConfirmedFromKeys: true,
@@ -491,7 +506,9 @@ verifyButton.addEventListener("click", async () => {
       resultSummary.textContent =
         "Signature is INVALID (verified client-side).";
     }
+    void updateAdvisory(serverBase, requestBody, report, controller);
   } catch (err) {
+    if (controller.signal.aborted) return;
     resultJson.textContent = JSON.stringify(
       { error: err instanceof Error ? err.message : "Verification failed." },
       null,
@@ -501,8 +518,10 @@ verifyButton.addEventListener("click", async () => {
       ? err.message
       : "Verification failed.";
   } finally {
-    verifyButton.disabled = false;
-    verifyButton.textContent = "Verify";
-    resultSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (activeVerification === controller) {
+      verifyButton.disabled = false;
+      verifyButton.textContent = "Verify";
+      resultSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 });

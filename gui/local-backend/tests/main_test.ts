@@ -186,19 +186,31 @@ Deno.test({
 });
 
 Deno.test({
-  name: "GET /api/v1/identities lists identities",
+  name: "GET /api/v1/identities lists identities without reaching the key server",
   permissions: { read: true, write: true, env: true, net: true },
   fn: async () => {
     await withTestEnv(async (home, handler) => {
       // Create two test identities
       await createTestIdentity(home, "alice", "password123");
       await createTestIdentity(home, "bob", "password456");
-      await writeState(`${home}/.ebp`, { currentIdentity: "alice" });
+      await writeState(`${home}/.ebp`, {
+        currentIdentity: "alice", server: "https://keys.example.test",
+      });
 
-      const { status, body } = await makeRequest(
-        handler,
-        `/api/v1/identities?home=${encodeURIComponent(home)}`,
-      );
+      const fetch = globalThis.fetch;
+      let remoteRequests = 0;
+      globalThis.fetch = () => {
+        remoteRequests++;
+        return Promise.reject(new Error("remote request"));
+      };
+      let response;
+      try {
+        response = await makeRequest(handler, `/api/v1/identities?home=${encodeURIComponent(home)}`);
+      } finally {
+        globalThis.fetch = fetch;
+      }
+      assertEquals(remoteRequests, 0);
+      const { status, body } = response;
       assertEquals(status, STATUS.OK);
       const b = body as {
         identities: Array<{ name: string; fingerprint: string | null }>;

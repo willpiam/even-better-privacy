@@ -253,7 +253,8 @@ async function handleRequest(req: Request, connInfo?: ConnInfo): Promise<Respons
 
     if (req.method === "GET" && url.pathname.startsWith("/api/v1/identity/")) {
       const fingerprint = url.pathname.split("/").pop()!;
-      return respond(attachCors(await handleGetIdentity(fingerprint, db), corsHeaders));
+      const existenceOnly = url.searchParams.get("view") === "exists";
+      return respond(attachCors(await handleGetIdentity(fingerprint, db, existenceOnly), corsHeaders));
     }
 
     if (req.method === "POST" && url.pathname === "/api/v1/identity") {

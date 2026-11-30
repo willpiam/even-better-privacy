@@ -2,6 +2,7 @@ import { assert, assertEquals } from "jsr:@std/assert@^1.0.6";
 import { handleRequest } from "../routes.ts";
 import { initSecurity, setCsrfTokenForTest } from "../security.ts";
 import { Identity } from "../../../core/Identity.ts";
+import { AES } from "../../../core/AES.ts";
 import { hexToString } from "../../../core/Hex.ts";
 import { sha256Hex } from "../../../core/MessageHash.ts";
 import { MAILBOX_PUBLICATION_NOTICE_VERSION } from "../../../common/EmailDetails.ts";
@@ -124,6 +125,55 @@ async function createIdentity(home: string): Promise<void> {
   const text = await res.text();
   assert(res.status < 300, `generate failed: ${res.status} ${text}`);
 }
+
+Deno.test({
+  name: "republishing matching keys skips signing and opens the session for mailbox setup",
+  permissions: { read: true, write: true, env: true, net: true, sys: ["hostname"] },
+  fn: async () => {
+    await withEnv(async (home, signups) => {
+      await createIdentity(home);
+      const publicIdentity = Identity.fromStorageFormat(await Deno.readTextFile(`${home}/.ebp/wizard.identity.json`));
+      const fingerprint = publicIdentity.toFingerprint();
+      const mockFetch = globalThis.fetch;
+      const signMessage = Identity.prototype.signMessage;
+      const deriveKey = AES.deriveKeyForStorage;
+      let signs = 0;
+      let derivations = 0;
+      globalThis.fetch = (input, init) =>
+        String(input) === `${SERVER}/api/v1/identity/${fingerprint}`
+          ? Promise.resolve(jsonResponse(publicIdentity.summary))
+          : mockFetch(input, init);
+      Identity.prototype.signMessage = function (...args) {
+        signs++;
+        return signMessage.apply(this, args);
+      };
+      AES.deriveKeyForStorage = function (...args) {
+        derivations++;
+        return deriveKey.apply(this, args);
+      };
+      try {
+        const common = { home, server: SERVER, identity: "wizard" };
+        const publish = await handleRequest(req("POST", "/api/v1/publish", { ...common, password: PASSWORD }));
+        assertEquals(await publish.json(), { ok: true, fingerprint });
+        assertEquals(signs, 0);
+        const signup = await handleRequest(req("POST", "/api/v1/mail/ebp-signup", { ...common, username: "alice" }));
+        assertEquals((await signup.json()).email, `alice@${DOMAIN}`);
+        assertEquals(signups.length, 1);
+        assertEquals(derivations, 1);
+        const denied = await handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
+          ...common, username: "bob", password: "incorrect",
+        }));
+        assertEquals(denied.status, 401);
+        await denied.text();
+        assertEquals(signups.length, 1);
+      } finally {
+        globalThis.fetch = mockFetch;
+        Identity.prototype.signMessage = signMessage;
+        AES.deriveKeyForStorage = deriveKey;
+      }
+    });
+  },
+});
 
 Deno.test({
   name: "ebp-signup: provisions mailbox, stores email detail and mail account",
@@ -278,6 +328,12 @@ Deno.test({
     await withEnv(async (home, signups) => {
       await createIdentity(home);
       await setExperimentalHqcEnabled(true);
+      const derive = Identity.fromAccount;
+      const indexes: number[] = [];
+      Identity.fromAccount = function (seed, options) {
+        indexes.push(options.index);
+        return derive.call(this, seed, options);
+      };
       try {
         const signup = (identity: string) => handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
           home, identity, server: SERVER, password: PASSWORD, username: "experimentaluser",
@@ -295,6 +351,7 @@ Deno.test({
         }));
         const { identity } = await generated.json();
         assertEquals(generated.status, 201);
+        assertEquals(indexes, [0]);
         assert(identity.fingerprint.startsWith("ebp_testsh1"));
         assertEquals(identity.hdProvenance.profile, "sphincs-hqc");
         const result = await signup("experimental");
@@ -303,6 +360,7 @@ Deno.test({
         assertEquals(email, "experimentaluser@test.pqpost.com");
         assertEquals(signups.map(signup => signup.fingerprint), [identity.fingerprint]);
       } finally {
+        Identity.fromAccount = derive;
         await setExperimentalHqcEnabled(false);
       }
     });

@@ -1,9 +1,11 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "jsr:@std/assert";
 import { Buffer } from "node:buffer";
+import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import { getContext } from "../../../cli/utils.ts";
-import { parseEmailAttachmentCleartextEnvelope } from "../../../core/EmailAttachmentPayload.ts";
+import { EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE, parseEmailAttachmentCleartextEnvelope } from "../../../core/EmailAttachmentPayload.ts";
+import { FILE_FORMAT_VERSIONS } from "../../../core/version.ts";
 import { hexToBytes } from "../../../core/Hex.ts";
 import { Identity } from "../../../core/Identity.ts";
 import { sha256Hex } from "../../../core/MessageHash.ts";
@@ -53,6 +55,61 @@ Deno.test("mail list search returns every message when the query is empty", () =
   assertEquals(mailListSearchQuery("bob"), {
     or: [{ from: "bob" }, { subject: "bob" }, { body: "bob" }],
   });
+});
+
+Deno.test("the message MIME snapshot serves two attachments with one IMAP fetch", async () => {
+  const home = await Deno.makeTempDir();
+  const { identityDir } = await getContext(home);
+  const original = { connect: ImapFlow.prototype.connect, close: ImapFlow.prototype.close,
+    getMailboxLock: ImapFlow.prototype.getMailboxLock, fetchOne: ImapFlow.prototype.fetchOne };
+  const fixture = await compileRawMessage({
+    from: "alice@example.test", to: "bob@example.test", subject: "Attachments",
+    attachments: ["first", "second"].map(id => ({
+      filename: `${id}.json`, contentType: EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE,
+      content: new TextEncoder().encode(JSON.stringify({
+        type: "ebp-encrypted-email-attachment", version: FILE_FORMAT_VERSIONS.encryptedEmailAttachment,
+        attachmentId: id, ciphertext: "01", recipientFingerprint: "fixture",
+      })),
+    })),
+  });
+  let fetches = 0;
+  try {
+    await Deno.mkdir(identityDir, { recursive: true });
+    await saveMailStore(identityDir, { selectedAccountId: "mail", accounts: [{
+      id: "mail", name: "Test mail", createdAt: 1, updatedAt: 1,
+      config: { ...DEFAULT_MAIL_ACCOUNT, imapHost: "imap.example.test" },
+    }] });
+    await saveMailSecretsStore(identityDir, { mail: { imapPassword: "imap", smtpPassword: "smtp" } });
+    ImapFlow.prototype.connect = async function () {};
+    ImapFlow.prototype.close = function () {};
+    ImapFlow.prototype.getMailboxLock = async function (path) { return { path: String(path), release() {} }; };
+    ImapFlow.prototype.fetchOne = async function (uid, query) {
+      assertEquals(query.source, true);
+      fetches++;
+      return { seq: 1, uid: Number(uid), source: fixture };
+    };
+    const url = new URL("http://localhost/api/v1/mail/message");
+    url.searchParams.set("home", home);
+    url.searchParams.set("uid", "17");
+    const message = await (await handleMailRoutes(new Request(url), url))!.json();
+    assert(message.attachmentSnapshot);
+    assertEquals(message.attachments.length, 2);
+    assertEquals(message.attachments[0].content, undefined);
+    url.pathname += "/attachment";
+    url.searchParams.set("snapshot", message.attachmentSnapshot);
+    for (const [index, id] of ["first", "second"].entries()) {
+      url.searchParams.set("index", String(index));
+      const attachment = await (await handleMailRoutes(new Request(url), url))!.json();
+      assertEquals(attachment.attachmentId, id);
+    }
+    assertEquals(fetches, 1);
+    url.searchParams.set("uid", "18");
+    await (await handleMailRoutes(new Request(url), url))!.json();
+    assertEquals(fetches, 2, "a different UID must miss the snapshot");
+  } finally {
+    Object.assign(ImapFlow.prototype, original);
+    await Deno.remove(home, { recursive: true });
+  }
 });
 
 Deno.test("sending encrypted mail signs once and binds attachments to the same content key", async () => {

@@ -27,8 +27,11 @@ print(json.dumps(fixtures))
 if (fixture.status !== 0) throw new Error(`Could not create browser fixture: ${fixture.stderr}`);
 const fixtures = JSON.parse(fixture.stdout);
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+let releaseAdvisory;
+const advisoryGate = new Promise(resolveReady => { releaseAdvisory = resolveReady; });
 const server = createServer(async (request, response) => {
   if (request.url === "/api/v1/verify-signature") {
+    await advisoryGate;
     response.writeHead(200, { "content-type": "application/json" });
     response.end('{"verified":true}');
     return;
@@ -53,7 +56,7 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`;
   await page.goto(`${origin}/verify.html`);
   await page.locator("#server-url").fill(origin);
-  for (const payload of fixtures) {
+  for (const [index, payload] of fixtures.entries()) {
     await page.locator("#payload-json").fill(JSON.stringify(payload));
     await page.locator("#verify-btn").click();
     await page.waitForFunction(() => document.querySelector("#result-summary").textContent.includes("Signature is valid"));
@@ -61,9 +64,16 @@ try {
     assert.equal(valid.verified, true);
     assert.equal(valid.verifiedBy, "client");
     assert.equal(valid.signerFingerprint, payload.fingerprint);
+    if (index === 0) {
+      assert.equal(valid.serverAdvisory, null);
+      assert(await page.locator("#verify-btn").isEnabled());
+      releaseAdvisory();
+    }
+    await page.waitForFunction(() => JSON.parse(document.querySelector("#result-json code").textContent).serverConsistent === true);
     await page.locator("#payload-json").fill(JSON.stringify({ ...payload, message: "tampered" }));
     await page.locator("#verify-btn").click();
     await page.waitForFunction(() => document.querySelector("#result-summary").textContent.includes("Signature is INVALID"));
+    await page.waitForFunction(() => JSON.parse(document.querySelector("#result-json code").textContent).serverConsistent === false);
     const tampered = JSON.parse(await page.locator("#result-json code").textContent());
     assert.equal(tampered.verified, false);
     assert.equal(tampered.serverConsistent, false);
@@ -72,6 +82,7 @@ try {
   assert(!requests.some((url) => url.includes("esm.sh")));
   console.log("Browser verified a C-signed message and rejected tampering using the local bundle");
 } finally {
+  releaseAdvisory();
   if (browser) await browser.close();
   await new Promise((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
 }

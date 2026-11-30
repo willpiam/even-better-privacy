@@ -26,14 +26,6 @@ else
   echo "No build-only env file found at ${ENV_FILE} (continuing with current environment)."
 fi
 
-cd "${ROOT}"
-
-# Always rebuild the Deno sidecar BEFORE tauri build.  The tauri CLI's
-# beforeBuildCommand may not execute if the Node.js version is too old
-# for @tauri-apps/cli (optional chaining syntax requires Node 14+).
-echo "Building desktop sidecar (Deno compile)…"
-deno run --allow-run --allow-read --allow-write --allow-env ./scripts/build_desktop_backend_sidecar.ts
-
 cd "${ROOT}/desktop"
 npm ci
 

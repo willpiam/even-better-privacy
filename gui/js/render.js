@@ -36,77 +36,126 @@ export function renderFingerprint() {
   }
 }
 
-export async function loadPublicIdentityInfo() {
+let publicIdentityRequest = 0;
+let serverDetailsRequest = 0;
+
+export async function loadPublicIdentityInfo({ backgroundServer = false } = {}) {
+  const request = ++publicIdentityRequest;
+  const identity = state.currentIdentity;
+  const current = () => request === publicIdentityRequest && identity === state.currentIdentity;
+  const renderDetails = () => {
+    renderIdentityDetails();
+    updateRevokeDetailPathOptions();
+    updateRevocationStatus(state.isRevoked);
+  };
   try {
     const res = await api("/identity/public");
+    if (!current()) return;
     if (res.available && res.fingerprint) {
+      if (state.currentFingerprint !== res.fingerprint) {
+        state.serverDetails = [];
+        state.serverDetailsMeta = {};
+      }
       updateCurrentFingerprint(res.fingerprint);
       state.currentDetails = res.details || [];
       state.isRevoked = res.isRevoked || false;
       state.revokedDetails = res.revokedDetails || [];
-      
-      await loadServerDetailsForCurrentIdentity(res.fingerprint);
-      
-      renderIdentityDetails();
-      updateRevokeDetailPathOptions();
-      updateRevocationStatus(state.isRevoked);
-    } else {
-      state.currentFingerprint = null;
-      state.currentDetails = [];
-      state.serverDetails = [];
-      state.serverDetailsMeta = {};
-      state.isRevoked = false;
-      state.revokedDetails = [];
-      renderFingerprint();
-      renderIdentityDetails();
-      updateRevokeDetailPathOptions();
-      updateRevocationStatus(false);
+
+      const refresh = loadServerDetailsForCurrentIdentity(res.fingerprint).then(() => {
+        if (current()) renderDetails();
+      });
+      if (backgroundServer) {
+        renderDetails();
+        void refresh.catch(console.warn);
+      } else {
+        await refresh;
+      }
+      return;
     }
   } catch (err) {
-    state.currentFingerprint = null;
-    state.currentDetails = [];
-    state.serverDetails = [];
-    state.serverDetailsMeta = {};
-    state.isRevoked = false;
-    state.revokedDetails = [];
-    renderFingerprint();
-    renderIdentityDetails();
-    updateRevokeDetailPathOptions();
-    updateRevocationStatus(false);
+    if (!current()) return;
     console.warn("Could not load public identity info:", err);
+  }
+
+  state.currentFingerprint = null;
+  state.currentDetails = [];
+  state.serverDetails = [];
+  state.serverDetailsMeta = {};
+  state.isRevoked = false;
+  state.revokedDetails = [];
+  renderFingerprint();
+  renderDetails();
+}
+
+async function loadServerDetailsForCurrentIdentity(fingerprint) {
+  const request = ++serverDetailsRequest;
+  const server = state.server;
+  let details = [];
+  let detailsMeta = {};
+  let published;
+  if (server && fingerprint) {
+    try {
+      const res = await fetch(`${server}/api/v1/identity/${fingerprint}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        published = true;
+        if (data.details) {
+          details = Object.entries(data.details).map(([path, val]) => ({
+            path,
+            detail: Array.isArray(val) ? val[0] : val,
+          }));
+          detailsMeta = data.revoked ? {} : data.detailsMeta || {};
+        }
+      } else {
+        if (res.status === 404 || res.status === 400) published = false;
+        await res.body?.cancel();
+      }
+    } catch (err) {
+      console.warn("Could not load server details:", err);
+    }
+  }
+
+  if (request !== serverDetailsRequest || server !== state.server || fingerprint !== state.currentFingerprint) return;
+  state.serverDetails = details;
+  state.serverDetailsMeta = detailsMeta;
+  if (published !== undefined) {
+    for (const identity of state.identities) {
+      if (identity.fingerprint === fingerprint) identity.publishedToServer = published;
+    }
+    renderIdentities();
   }
 }
 
-export async function loadServerDetailsForCurrentIdentity(fingerprint) {
-  if (!state.server || !fingerprint) {
-    state.serverDetails = [];
-    state.serverDetailsMeta = {};
-    return;
-  }
-  
-  try {
-    const res = await fetch(`${state.server}/api/v1/identity/${fingerprint}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.details) {
-        state.serverDetails = Object.entries(data.details).map(([path, val]) => ({
-          path,
-          detail: Array.isArray(val) ? val[0] : val
-        }));
-        state.serverDetailsMeta = data.revoked ? {} : data.detailsMeta || {};
-      } else {
-        state.serverDetails = [];
-        state.serverDetailsMeta = {};
+async function loadOtherPublicationStatuses() {
+  const { server, identities, currentFingerprint } = state;
+  if (!server) return;
+  const fingerprints = new Set(identities.map(identity => identity.fingerprint));
+  fingerprints.delete(null);
+  fingerprints.delete(undefined);
+  fingerprints.delete(currentFingerprint);
+  const statuses = new Map();
+  await Promise.all(Array.from(fingerprints, async fingerprint => {
+    try {
+      const res = await fetch(`${server}/api/v1/identity/${fingerprint}?view=exists`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (res.ok || res.status === 404 || res.status === 400) {
+        statuses.set(fingerprint, res.ok);
       }
-    } else {
-      state.serverDetails = [];
-      state.serverDetailsMeta = {};
+      await res.body?.cancel();
+    } catch {
+      // The local identity list remains available.
     }
-  } catch (err) {
-    state.serverDetails = [];
-    state.serverDetailsMeta = {};
-    console.warn("Could not load server details:", err);
+  }));
+  if (server !== state.server || identities !== state.identities || !statuses.size) return;
+  for (const identity of identities) {
+    if (statuses.has(identity.fingerprint)) identity.publishedToServer = statuses.get(identity.fingerprint);
   }
+  renderIdentities();
 }
 
 export function renderIdentityDetails() {
@@ -323,7 +372,7 @@ export function renderIdentities() {
     if (isCurrent) li.classList.add("current");
     if (!isCurrent) li.classList.add("clickable");
 
-    const serverStatus = state.server 
+    const serverStatus = state.server && publishedToServer !== undefined
       ? (publishedToServer 
           ? '<span class="published-badge">☁️ Published</span>' 
           : '<span class="local-only-badge">Local only</span>')
@@ -752,7 +801,12 @@ export async function importServerIdentityAsContact(fingerprint, btn) {
   }
 }
 
+let directoryRequest = 0;
+
 export async function loadServerIdentities(page = 1, serverOverride = null, searchQuery = "") {
+  const request = ++directoryRequest;
+  const server = state.server;
+  const current = () => request === directoryRequest && server === state.server;
   try {
     const serverUrl = serverOverride || "";
     const queryParams = new URLSearchParams();
@@ -761,6 +815,7 @@ export async function loadServerIdentities(page = 1, serverOverride = null, sear
     if (searchQuery) queryParams.set("query", searchQuery);
     
     const res = await api(`/server/identities?${queryParams.toString()}`);
+    if (!current()) return;
     state.serverIdentities = res.identities ?? [];
     
     if (res.pagination) {
@@ -773,6 +828,7 @@ export async function loadServerIdentities(page = 1, serverOverride = null, sear
       state.serverIdentitiesPagination = { page: 1, totalPages: 1, total: state.serverIdentities.length };
     }
   } catch (err) {
+    if (!current()) return;
     state.serverIdentities = [];
     state.serverIdentitiesPagination = { page: 1, totalPages: 1, total: 0 };
     console.warn("Failed to load server identities", err);
@@ -915,7 +971,14 @@ export async function loadAll() {
         const nextDir = ctx?.identityDirLabel ?? "";
         if (nextIdentity !== state.currentIdentity || nextDir !== state.identityDirLabel) clearMailCache();
         state.currentIdentity = nextIdentity;
-        state.server = ctx?.server ?? null;
+        const nextServer = ctx?.server ?? null;
+        if (nextServer !== state.server) {
+          state.serverDetails = [];
+          state.serverDetailsMeta = {};
+          state.serverIdentities = [];
+          state.serverIdentitiesPagination = { page: 1, totalPages: 1, total: 0 };
+        }
+        state.server = nextServer;
         state.experimentalHqc = ctx?.experimentalHqc === true;
         state.identityDirLabel = ctx?.identityDirLabel ?? "";
         state.protocolVersion = ctx?.protocolVersion ?? null;
@@ -937,21 +1000,20 @@ export async function loadAll() {
     // The session belongs to the selected identity, including after creation.
     await refreshUnlockStatus().catch(() => {});
     
-    if (state.server) {
-      await loadServerIdentities(1, null, state.serverIdentitiesSearch);
-    } else {
-      state.serverIdentities = [];
-      state.serverIdentitiesPagination = { page: 1, totalPages: 1, total: 0 };
-    }
-    
     renderIdentities();
     window.dispatchEvent(new Event('ebp-identities-refreshed'));
     
     if (state.currentIdentity) {
-      await loadPublicIdentityInfo();
+      await loadPublicIdentityInfo({ backgroundServer: true });
     } else {
       state.currentFingerprint = null;
       renderFingerprint();
+    }
+
+    if (state.server) {
+      void loadOtherPublicationStatuses().catch(console.warn);
+      void loadServerIdentities(1, null, state.serverIdentitiesSearch)
+        .then(renderServerIdentities).catch(console.warn);
     }
 
     const serverUrlInput = document.getElementById("server-url");

@@ -440,7 +440,9 @@ function renderMailReaderAttachments() {
           if (!Number.isInteger(uid) || uid <= 0) throw new Error("Selected message is missing uid");
           let payload = attachment.ebpPayload || null;
           if (!payload) {
-            const detail = await api(`/mail/message/attachment?folder=${encodeURIComponent(folder)}&uid=${encodeURIComponent(String(uid))}&index=${encodeURIComponent(String(index))}${accountQ}`);
+            const snapshot = state.selectedMailMessage?.attachmentSnapshot;
+            const snapshotQ = snapshot ? `&snapshot=${encodeURIComponent(snapshot)}` : "";
+            const detail = await api(`/mail/message/attachment?folder=${encodeURIComponent(folder)}&uid=${encodeURIComponent(String(uid))}&index=${encodeURIComponent(String(index))}${accountQ}${snapshotQ}`);
             if (scope !== mailCacheScope() || requestId !== state.mailMessageLoadRequestId) return;
             payload = detail?.ebpPayload || null;
             if (!payload) throw new Error("Attachment payload is unavailable");

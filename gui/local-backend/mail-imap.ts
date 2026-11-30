@@ -237,11 +237,24 @@ function sourceToBytes(source: unknown): Uint8Array {
   return new Uint8Array();
 }
 
+export type ParsedMailAttachment = {
+  filename: string;
+  contentType: string;
+  size: number;
+  content?: string;
+};
+
+type ParsedMailSource = {
+  text?: string;
+  html?: string;
+  attachments: ParsedMailAttachment[];
+};
+
 export async function parseMailSourceInWorker(
   source: unknown,
   mode: "message" | "attachment",
   timeoutMs = 10_000,
-): Promise<Record<string, unknown>> {
+): Promise<ParsedMailSource> {
   const sourceOctets = sourceToBytes(source);
   const sourceBytes = sourceOctets.byteLength;
   if (sourceBytes === 0) {
@@ -275,10 +288,10 @@ export async function parseMailSourceInWorker(
   });
   try {
     return await withTimeout(
-      new Promise<Record<string, unknown>>((resolve, reject) => {
+      new Promise<ParsedMailSource>((resolve, reject) => {
         worker.onmessage = (
           event: MessageEvent<
-            { ok: boolean; data?: Record<string, unknown>; error?: string }
+            { ok: boolean; data?: ParsedMailSource; error?: string }
           >,
         ) => {
           if (event.data.ok && event.data.data) {

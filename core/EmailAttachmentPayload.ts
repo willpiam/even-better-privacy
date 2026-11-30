@@ -2,6 +2,9 @@ import { parseStrictJson } from "./StrictJson.ts";
 import { base64ToBytes, bytesToBase64 } from "./Base64.ts";
 import { FILE_FORMAT_VERSIONS } from "./version.ts";
 
+export const EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE =
+  "application/ebp-encrypted-attachment+json";
+
 export type EmailAttachmentCleartextEnvelope = {
 	type: "ebp-email-attachment-cleartext-envelope";
 	version: typeof FILE_FORMAT_VERSIONS.emailAttachmentCleartextEnvelope;

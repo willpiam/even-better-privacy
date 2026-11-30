@@ -111,13 +111,13 @@ async function readMnemonic(
   return stdin;
 }
 
-async function nextUnusedIndex(
+async function nextUnusedIdentity(
   ctx: CLIContext,
   seed: Uint8Array,
   profile: HdProfile,
   account: number,
   change: HdChange,
-): Promise<number> {
+): Promise<Identity> {
   const existing = new Set<string>();
   for (const name of await listIdentityNames(ctx.identityDir)) {
     try {
@@ -137,7 +137,7 @@ async function nextUnusedIndex(
       change,
       index,
     });
-    if (!existing.has(identity.toFingerprint())) return index;
+    if (!existing.has(identity.toFingerprint())) return identity;
   }
   throw new Error("Unable to find an unused HD identity slot");
 }
@@ -323,15 +323,14 @@ export async function cmdHd(
           mnemonic,
           stringArg(args, "passphrase") ?? "",
         );
-        const index = stringArg(args, "index") === undefined
-          ? await nextUnusedIndex(ctx, seed, profile, account, change)
-          : numberArg(args, "index");
-        const identity = Identity.fromAccount(seed, {
-          profile,
-          account,
-          change,
-          index,
-        });
+        const identity = stringArg(args, "index") === undefined
+          ? await nextUnusedIdentity(ctx, seed, profile, account, change)
+          : Identity.fromAccount(seed, {
+            profile,
+            account,
+            change,
+            index: numberArg(args, "index"),
+          });
         await saveIdentity(ctx, name, identity, Boolean(args.force), {
           revocationCert: Boolean(args["revocation-cert"]),
           revocationOutput: stringArg(args, "revocation-output"),

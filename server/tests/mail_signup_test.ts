@@ -35,12 +35,12 @@ type FakeStalwart = {
   accounts: Map<string, Record<string, unknown>>;
 };
 
-function installFakeStalwart(domainId: string | null): FakeStalwart {
+function fakeStalwart(): { state: FakeStalwart; fetch: typeof fetch } {
   const state: FakeStalwart = { calls: [], failCreate: false, accounts: new Map() };
   let nextId = 1;
-  const fakeFetch = (url: string, init: RequestInit): Promise<Response> => {
-    assertEquals(url, "https://stalwart.test/jmap");
-    const body = JSON.parse(String(init.body));
+  const fakeFetch: typeof fetch = (input, init) => {
+    assertEquals(String(input), "https://stalwart.test/jmap");
+    const body = JSON.parse(String(init?.body));
     const [method, args] = body.methodCalls[0];
     state.calls.push({ method, args });
     let result: Record<string, unknown> = {};
@@ -73,15 +73,12 @@ function installFakeStalwart(domainId: string | null): FakeStalwart {
       }),
     );
   };
-  setStalwartClientForTests(
-    new StalwartClient({ baseUrl: "https://stalwart.test", token: "t", domainId }, fakeFetch),
-  );
-  return state;
+  return { state, fetch: fakeFetch };
 }
 
 async function withServer(
   fn: (mod: MainModule, stalwart: FakeStalwart) => Promise<void>,
-  opts: { enabled?: boolean; domain?: string; domainId?: string } = {},
+  opts: { enabled?: boolean; domain?: string; domainId?: string; useConfiguredClient?: boolean } = {},
 ): Promise<void> {
   const dbPath = await Deno.makeTempFile({ suffix: ".sqlite" });
   Deno.env.set("DB_TYPE", "sqlite");
@@ -91,11 +88,27 @@ async function withServer(
   Deno.env.set("MAIL_SIGNUP_ENABLED", opts.enabled === false ? "false" : "true");
   Deno.env.set("MAIL_E2E_SECRET", E2E_SECRET);
   Deno.env.set("MAILBOX_TERMS_REQUIRED", "false");
-  const stalwart = installFakeStalwart(opts.domainId ?? null);
+  const stalwart = fakeStalwart();
+  const originalFetch = globalThis.fetch;
+  const adminConfig = {
+    STALWART_ADMIN_URL: "https://stalwart.test",
+    STALWART_ADMIN_TOKEN: "t",
+    STALWART_DOMAIN_ID: opts.domainId ?? "",
+  };
+  const previousAdminConfig = Object.keys(adminConfig).map(key => [key, Deno.env.get(key)] as const);
+  if (opts.useConfiguredClient) {
+    globalThis.fetch = stalwart.fetch;
+    for (const [key, value] of Object.entries(adminConfig)) Deno.env.set(key, value);
+  } else {
+    setStalwartClientForTests(new StalwartClient(
+      { baseUrl: adminConfig.STALWART_ADMIN_URL, token: adminConfig.STALWART_ADMIN_TOKEN, domainId: opts.domainId ?? null },
+      stalwart.fetch,
+    ));
+  }
   rateLimitStore.clear();
   const mod: MainModule = await import(`../main.ts#${crypto.randomUUID()}`);
   try {
-    await fn(mod, stalwart);
+    await fn(mod, stalwart.state);
   } finally {
     try {
       await mod.closeDb();
@@ -108,6 +121,11 @@ async function withServer(
       // ignore
     }
     setStalwartClientForTests(null);
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of previousAdminConfig) {
+      if (value === undefined) Deno.env.delete(key);
+      else Deno.env.set(key, value);
+    }
     for (const key of ["DB_PATH", "MAIL_DOMAIN", "MAIL_HOST", "MAIL_SIGNUP_ENABLED", "MAIL_E2E_SECRET", "MAILBOX_TERMS_REQUIRED"]) {
       Deno.env.delete(key);
     }
@@ -251,29 +269,38 @@ Deno.test("signup provisions mailbox, stores verified email detail", async () =>
   });
 });
 
-Deno.test("a configured production domain ID still provisions the exact test mailbox", async () => {
-  await withServer(async (mod, stalwart) => {
-    const username = "longfreename";
-    for (const [domain, domainId, headers, publication] of [
-      ["pqpost.com", "d1", {}, "plaintext"],
-      ["test.pqpost.com", "d2", { "x-ebp-mail-mode": "test" }, "opaque"],
-    ] as const) {
-      const identity = await registerIdentity(mod);
-      const response = await signup(mod, identity, username, 0, headers, true, publication);
-      const result = await response.json();
-      assertEquals(response.status, 200, JSON.stringify(result));
-      assertEquals(result.email, `${username}@${domain}`);
-      const account = [...stalwart.accounts.values()].find((entry) =>
-        entry.domainId === domainId && entry.description === identity.fingerprint
-      );
-      assertEquals(account?.name, username);
-      const record = await (await get(mod, `/api/v1/identity/${identity.fingerprint}`)).json();
-      const { path, detail } = publishedMailboxDetail(result.email, publication);
-      assertEquals(Object.keys(record.details), [path]);
-      assertEquals(record.details[path][0], detail);
-      assertEquals(record.detailsMeta[path].verified, true);
-    }
-  }, { domain: "pqpost.com", domainId: "d1" });
+Deno.test({
+  name: "signup reuses the resolved test domain across requests and still checks the domain name",
+  // The SQLite FFI library lives for the test process, and closeDb stops the shared rate-limit timer.
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    await withServer(async (mod, stalwart) => {
+      for (const [username, domain, domainId, headers, publication] of [
+        ["longfreename", "pqpost.com", "d1", {}, "plaintext"],
+        ["longfreename", "test.pqpost.com", "d2", { "x-ebp-mail-mode": "test" }, "opaque"],
+        ["anotherlongfree", "test.pqpost.com", "d2", { "x-ebp-mail-mode": "test" }, "opaque"],
+      ] as const) {
+        const identity = await registerIdentity(mod, new Identity("dilithium", "kyber"));
+        const response = await signup(mod, identity, username, 0, headers, true, publication);
+        const result = await response.json();
+        assertEquals(response.status, 200, JSON.stringify(result));
+        assertEquals(result.email, `${username}@${domain}`);
+        const account = [...stalwart.accounts.values()].find((entry) =>
+          entry.domainId === domainId && entry.description === identity.fingerprint
+        );
+        assertEquals(account?.name, username);
+        const record = await (await get(mod, `/api/v1/identity/${identity.fingerprint}`)).json();
+        const { path, detail } = publishedMailboxDetail(result.email, publication);
+        assertEquals(Object.keys(record.details), [path]);
+        assertEquals(record.details[path][0], detail);
+        assertEquals(record.detailsMeta[path].verified, true);
+      }
+      assertEquals(stalwart.calls.filter(call => call.method === "x:Domain/get").map(call => call.args.ids), [
+        ["d1"], ["d1"], null, ["d2"],
+      ]);
+    }, { domain: "pqpost.com", domainId: "d1", useConfiguredClient: true });
+  },
 });
 
 Deno.test("experimental mailbox provisioning isolates the HQC variant and production domain", async () => {

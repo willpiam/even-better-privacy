@@ -3,7 +3,6 @@ import {
   buildIdentityStateFromExternal,
   computeStateHash,
   stableStringify,
-  type ExternalIdentity,
 } from '../ebpCore';
 import {loadIdentityForUse} from './storage';
 
@@ -21,27 +20,20 @@ export async function publishIdentity(params: {
   const identity = await loadIdentityForUse(params.identityName, params.password);
   const summary = identity.summary;
 
-  let serverIdentity: ExternalIdentity | null = null;
   const identityRes = await fetch(
     apiUrl(params.server, `/api/v1/identity/${summary.fingerprint}`),
   );
   if (identityRes.ok) {
-    const body = await identityRes.json();
-    serverIdentity = {
-      fingerprint: body.fingerprint,
-      signingKeyType: body.signingKeyType,
-      encryptionKeyType: body.encryptionKeyType,
-      signingKey: body.signingKey,
-      encryptionKey: body.encryptionKey,
-      signingKeyDetails: body.signingKeyDetails ?? {variant: 'ml_dsa87'},
-      encryptionKeyDetails: body.encryptionKeyDetails ?? {
-        variant: 'ml_kem1024',
-      },
-      details: body.details ?? {},
-      detailsMeta: body.detailsMeta ?? {},
-      revoked: body.revoked ?? false,
-      revokedDetails: body.revokedDetails ?? [],
-    };
+    const remote = await identityRes.json();
+    if (
+      remote.signingKey !== summary.signingKey ||
+      remote.encryptionKey !== summary.encryptionKey ||
+      remote.signingKeyType !== summary.signingKeyType ||
+      remote.encryptionKeyType !== summary.encryptionKeyType
+    ) {
+      throw new Error('Server identity keys differ from local identity');
+    }
+    return summary.fingerprint;
   } else {
     // Server returns 400 "unknown subject" (formerly 404) when the
     // fingerprint is not registered yet — treat that as "not published".
@@ -55,33 +47,8 @@ export async function publishIdentity(params: {
     }
   }
 
-  if (serverIdentity) {
-    if (
-      serverIdentity.signingKey !== summary.signingKey ||
-      serverIdentity.encryptionKey !== summary.encryptionKey ||
-      serverIdentity.signingKeyType !== summary.signingKeyType ||
-      serverIdentity.encryptionKeyType !== summary.encryptionKeyType
-    ) {
-      throw new Error('Server identity keys differ from local identity');
-    }
-  }
-
-  const serverDetails: Record<string, [string, string]> =
-    serverIdentity?.details ?? {};
-  const serverState = serverIdentity
-    ? buildIdentityStateFromExternal(serverIdentity, serverDetails)
-    : null;
-  const fromState = serverState ? computeStateHash(serverState) : null;
-
-  const nextState = buildIdentityStateFromExternal(
-    {
-      ...summary,
-      details: serverDetails,
-    },
-    serverDetails,
-  );
-
-  const toState = computeStateHash(nextState);
+  const fromState = null;
+  const toState = computeStateHash(buildIdentityStateFromExternal(summary, {}));
   const transitionMessage = stableStringify({fromState, toState});
   const stateSignature = identity.signMessage(transitionMessage);
 

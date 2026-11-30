@@ -109,6 +109,12 @@ Deno.test({
         assertEquals(fetched.status, 200);
         assertEquals((await fetched.json()).encryptionKeyType, "hqc");
 
+        const existence = await mod.handleRequest(
+          new Request(`http://localhost/api/v1/identity/${summary.fingerprint}?view=exists`),
+        );
+        assertEquals(existence.status, 200);
+        assertEquals(await existence.json(), { fingerprint: summary.fingerprint });
+
         const message = "A signed HQC identity";
         const verified = await postVerifySignature(mod, {
           payload: {

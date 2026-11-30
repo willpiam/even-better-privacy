@@ -104,20 +104,20 @@ export class StalwartClient {
 
   async resolveDomainId(domain: string): Promise<string> {
     const name = domain.toLowerCase();
-    const cached = this.domainIdCache.get(name);
-    if (cached) return cached;
-
-    const hint = this.config.domainId;
+    // A cached ID avoids enumerating all domains. Recheck the name before
+    // provisioning in case the domain was renamed or removed in Stalwart.
+    const hint = this.domainIdCache.get(name) ?? this.config.domainId;
     if (hint) {
-      const result = await this.call("x:Domain/get", { ids: [hint] });
+      const result = await this.call("x:Domain/get", { ids: [hint], properties: ["id", "name"] });
       const list = (result.list ?? []) as Array<{ id?: string; name?: string }>;
       if (list.some((d) => d.id === hint && d.name?.toLowerCase() === name)) {
         this.domainIdCache.set(name, hint);
         return hint;
       }
+      this.domainIdCache.delete(name);
     }
 
-    const result = await this.call("x:Domain/get", { ids: null });
+    const result = await this.call("x:Domain/get", { ids: null, properties: ["id", "name"] });
     const list = (result.list ?? []) as Array<{ id?: string; name?: string }>;
     const match = list.find((d) => d.name?.toLowerCase() === name);
     if (!match?.id) {

@@ -190,28 +190,24 @@ export async function handlePublicationRoutes(
     const identity = await loadIdentityForRequest(ctx, password);
     const summary = identity.summary;
 
-    let serverIdentity: ExternalIdentity | null = null;
     try {
       const res = await fetch(
         apiUrl(server, `/api/v1/identity/${summary.fingerprint}`),
       );
       if (res.ok) {
-        const body = await res.json();
-        serverIdentity = {
-          fingerprint: body.fingerprint,
-          signingKeyType: body.signingKeyType,
-          encryptionKeyType: body.encryptionKeyType,
-          signingKey: body.signingKey,
-          encryptionKey: body.encryptionKey,
-          signingKeyDetails: (body
-            .signingKeyDetails as ExternalIdentity["signingKeyDetails"]) ??
-            { variant: "ml_dsa87" },
-          encryptionKeyDetails: (body
-            .encryptionKeyDetails as ExternalIdentity[
-              "encryptionKeyDetails"
-            ]) ?? { variant: "ml_kem1024" },
-          details: body.details ?? {},
-        };
+        const remote = await res.json();
+        if (
+          remote.signingKey !== summary.signingKey ||
+          remote.encryptionKey !== summary.encryptionKey ||
+          remote.signingKeyType !== summary.signingKeyType ||
+          remote.encryptionKeyType !== summary.encryptionKeyType
+        ) {
+          throw new HttpError(
+            STATUS.Conflict,
+            "server identity keys differ from local identity",
+          );
+        }
+        return json({ ok: true, fingerprint: summary.fingerprint });
       } else {
         // Server returns 400 "unknown subject" (formerly 404) when the
         // fingerprint is not registered yet — treat that as "not published".
@@ -238,35 +234,8 @@ export async function handlePublicationRoutes(
       );
     }
 
-    if (serverIdentity) {
-      if (
-        serverIdentity.signingKey !== summary.signingKey ||
-        serverIdentity.encryptionKey !== summary.encryptionKey ||
-        serverIdentity.signingKeyType !== summary.signingKeyType ||
-        serverIdentity.encryptionKeyType !== summary.encryptionKeyType
-      ) {
-        throw new HttpError(
-          STATUS.Conflict,
-          "server identity keys differ from local identity",
-        );
-      }
-    }
-
-    const serverDetails: Record<string, [string, string]> =
-      serverIdentity?.details ?? {};
-    const serverState = serverIdentity
-      ? buildStateFromExternal(serverIdentity, serverDetails)
-      : null;
-    const fromState = serverState ? computeStateHash(serverState) : null;
-
-    const nextState = buildStateFromExternal(
-      {
-        ...summary,
-        details: serverDetails,
-      },
-      serverDetails,
-    );
-    const toState = computeStateHash(nextState);
+    const fromState = null;
+    const toState = computeStateHash(buildStateFromExternal(summary, {}));
     const transitionMessage = stableStringify({ fromState, toState });
     const stateSignature = identity.signMessage(transitionMessage);
 

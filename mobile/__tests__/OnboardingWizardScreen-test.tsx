@@ -6,6 +6,7 @@ import AppButton from '../src/components/AppButton';
 import TextField from '../src/components/TextField';
 import {getMailTestMode} from '../src/services/settings';
 import {publishIdentity} from '../src/services/publish';
+import {unlockIdentity} from '../src/services/storage';
 import {randomHex, validatePassword} from '../src/ebpCore';
 import {createHdIdentity, createHdMnemonic} from '../src/services/hd';
 import {isExperimentalHqcEnabled} from '../../core/Hqc';
@@ -16,6 +17,7 @@ import {
   fetchEbpSignupConfig,
   fetchPaymentOrderStatus,
   fetchTestPaymentAssets,
+  recoverTestPaymentOrder,
   signupEbpMailbox,
 } from '../src/services/mail/ebpSignup';
 import {
@@ -63,6 +65,7 @@ jest.mock('../src/services/storage', () => ({
     name: 'Personal', fingerprint: 'ebpdk1fixture', signingKeyType: 'dilithium', encryptionKeyType: 'kyber',
   }],
   setCurrentIdentity: jest.fn(),
+  unlockIdentity: jest.fn(),
 }));
 jest.mock('../src/services/mail/accountStore', () => ({readMailStore: jest.fn()}));
 jest.mock('../src/services/settings', () => ({
@@ -206,6 +209,9 @@ it('keeps production signup available when test mail is enabled', async () => {
     expect.objectContaining({testMode: false, config: config(false), emailPublication: 'plaintext'}),
   );
   expect(createTestPaymentOrder).not.toHaveBeenCalled();
+  expect(unlockIdentity).toHaveBeenCalledTimes(1);
+  expect(unlockIdentity).toHaveBeenCalledWith('Personal', 'secret');
+  expect(publishIdentity).toHaveBeenCalledWith({identityName: 'Personal', server: PRODUCTION_KEY_SERVER});
 });
 
 it('creates long test names without payment assets or checkout', async () => {
@@ -226,6 +232,7 @@ it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode',
   const experimentalConfig = {...config(true), noLattices: true as const};
   const mnemonic = 'abandon '.repeat(23) + 'art';
   jest.mocked(fetchEbpSignupConfig).mockResolvedValue(experimentalConfig);
+  jest.mocked(fetchPaymentOrderStatus).mockResolvedValue('confirmed');
   jest.mocked(validatePassword).mockReturnValue({ok: true, strength: 4});
   jest.mocked(createHdMnemonic).mockReturnValue(mnemonic);
   for (const value of ['0', 'b', '17', '1', '2', '3']) {
@@ -236,7 +243,7 @@ it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode',
   expect(has('onboarding-use-current')).toBe(false);
   await press('onboarding-start');
   expect(has('onboarding-domain-production')).toBe(false);
-  await enterUsername('longusername');
+  await enterUsername('alice');
   await press('onboarding-address-next');
   await act(async () => {
     tree.root.findAllByProps({testID: 'onboarding-email-publication-opaque'})[0].props.onPress();
@@ -270,6 +277,9 @@ it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode',
   await press('onboarding-create');
   expect(fetchEbpSignupConfig).toHaveBeenCalledWith(PRODUCTION_KEY_SERVER, NO_LATTICES_MAIL_MODE);
   expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({mnemonic, profile: 'sphincs-hqc'}));
+  expect(recoverTestPaymentOrder).not.toHaveBeenCalled();
+  expect(createTestPaymentOrder).toHaveBeenCalledWith(expect.objectContaining({username: 'alice', domain: TEST_MAIL_DOMAIN}));
+  expect(unlockIdentity).toHaveBeenCalledTimes(1);
   expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({config: experimentalConfig, testMode: true}));
 });
 
@@ -304,6 +314,7 @@ it('completes the payment flow for a short test name before creating its mailbox
   await enterUsername('alice');
   expect(has('onboarding-payment-assets')).toBe(false);
   await createMailbox();
+  expect(recoverTestPaymentOrder).toHaveBeenCalledWith(expect.objectContaining({identityName: 'Personal', username: 'alice'}));
   expect(createTestPaymentOrder).toHaveBeenCalledWith(
     expect.objectContaining({
       username: 'alice',

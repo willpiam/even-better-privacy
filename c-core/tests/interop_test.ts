@@ -7,7 +7,7 @@ import { ml_kem1024 } from "@noble/post-quantum/ml-kem";
 import { slh_dsa_sha2_256s } from "@noble/post-quantum/slh-dsa";
 import { deriveAccountNode, deriveIdentitySeeds, deriveNode } from "../../core/Hd.ts";
 import { computeIdentityFingerprint } from "../../core/Fingerprint.ts";
-import { bytesToBase64 } from "../../core/Base64.ts";
+import { base64ToBytes, bytesToBase64 } from "../../core/Base64.ts";
 import { BIP39_ENGLISH_WORDLIST } from "../../core/bip39-english.ts";
 import { entropyToMnemonic, mnemonicToSeed } from "../../core/Mnemonic.ts";
 import { armorPayload, buildDetachedSignaturePayload, buildSignedMessagePayload, buildEncryptedMessagePayload, buildEncryptedSignedMessagePayload, buildEncryptedSignedMessageMultiPayload } from "../../core/Payloads.ts";
@@ -403,6 +403,21 @@ Deno.test("identity storage rejects mismatched encrypted and public keys", async
   privateData.signingKey = bob.signingKey.toJSON();
   storage.encrypted = AES.encrypt(password, JSON.stringify(privateData), getIdentityStorageAad(storage.public, storage.version));
   assertEquals((await python({operation: "identity_load", storage: JSON.stringify(storage), password, unlock: "yes"})).error, "invalid ciphertext");
+});
+
+Deno.test("native storage rejects an SLH-DSA seed that disagrees with the embedded public root", async () => {
+  const password = "identity-password";
+  const identity = new Identity("sphincs", "kyber");
+  const storage = JSON.parse(identity.toStorageFormat(password));
+  const aad = getIdentityStorageAad(storage.public, storage.version);
+  const decoded = JSON.parse(AES.decrypt(password, storage.encrypted, aad));
+  const signingKey = JSON.parse(decoded.signingKey);
+  const secret = base64ToBytes(signingKey.secretKey);
+  secret[0] ^= 1;
+  signingKey.secretKey = bytesToBase64(secret);
+  decoded.signingKey = JSON.stringify(signingKey);
+  storage.encrypted = AES.encrypt(password, JSON.stringify(decoded), aad);
+  assertEquals((await python({ operation: "identity_load", storage: JSON.stringify(storage), password, unlock: "yes" })).error, "invalid ciphertext");
 });
 
 Deno.test("other exposed signature variants agree across implementations", async () => {

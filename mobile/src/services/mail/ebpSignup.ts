@@ -172,7 +172,7 @@ export async function rememberPaymentOrder(
 
 async function signedPaymentProof(
   identityName: string,
-  password: string,
+  password: string | undefined,
   path: string,
   detail: string,
 ): Promise<{fingerprint: string; proof: string}> {
@@ -192,7 +192,7 @@ async function signedPaymentProof(
 
 export async function createTestPaymentOrder(params: {
   identityName: string;
-  password: string;
+  password?: string;
   username: string;
   domain: string;
   server: string;
@@ -238,7 +238,7 @@ export async function createTestPaymentOrder(params: {
 
 export async function recoverTestPaymentOrder(params: {
   identityName: string;
-  password: string;
+  password?: string;
   username: string;
   domain: string;
   server: string;
@@ -341,7 +341,7 @@ export async function cancelPaymentOrder(params: {
  */
 export async function signupEbpMailbox(params: {
   identityName: string;
-  password: string;
+  password?: string;
   username: string;
   server: string;
   config: EbpSignupConfig;
@@ -361,7 +361,7 @@ export async function signupEbpMailbox(params: {
   if (!check.ok) {
     throw new Error(check.reason);
   }
-  await openIdentity(params.identityName, params.password);
+  if (params.password !== undefined) await unlockIdentity(params.identityName, params.password);
   if ((await getMailSecretsStatus(params.identityName)).locked) {
     throw new Error(
       'Stored mail credentials could not be unlocked with the identity password',

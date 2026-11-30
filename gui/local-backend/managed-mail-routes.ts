@@ -23,6 +23,8 @@ import { apiUrl, getContext } from "../../cli/utils.ts";
 import { HttpError, json, randomHex, readJson, STATUS } from "./http.ts";
 import { loadIdentityPublic, resolveServer, toSafeString } from "./identity.ts";
 import {
+  identityLockedError,
+  isIdentityUnlocked,
   loadIdentityForRequest,
   mutateIdentityForRequest,
   unlockIdentity,
@@ -225,8 +227,8 @@ export async function handleManagedMailRoutes(
         domain?: unknown;
       }
     >(req);
-    if (typeof body.password !== "string" || !body.password) {
-      throw new HttpError(STATUS.BadRequest, "password is required");
+    if (body.password !== undefined && (typeof body.password !== "string" || !body.password)) {
+      throw new HttpError(STATUS.BadRequest, "invalid password");
     }
     const check = validateMailUsername(
       typeof body.username === "string" ? body.username : "",
@@ -300,12 +302,12 @@ export async function handleManagedMailRoutes(
       }
     >(req);
     if (
-      typeof body.password !== "string" || !body.password ||
+      (body.password !== undefined && (typeof body.password !== "string" || !body.password)) ||
       typeof body.network !== "string" || typeof body.asset !== "string"
     ) {
       throw new HttpError(
         STATUS.BadRequest,
-        "password, network, and asset are required",
+        "invalid password, network, or asset",
       );
     }
     const check = validateMailUsername(
@@ -431,9 +433,9 @@ export async function handleManagedMailRoutes(
     const identityName = typeof body.identity === "string"
       ? body.identity
       : undefined;
-    const password = typeof body.password === "string" ? body.password : "";
-    if (!password) {
-      throw new HttpError(STATUS.BadRequest, "password is required");
+    const password = body.password;
+    if (password !== undefined && (typeof password !== "string" || !password)) {
+      throw new HttpError(STATUS.BadRequest, "invalid password");
     }
     const check = validateMailUsername(
       typeof body.username === "string" ? body.username : "",
@@ -449,7 +451,8 @@ export async function handleManagedMailRoutes(
       ctx,
       typeof body.server === "string" ? body.server : undefined,
     );
-    await unlockIdentity(ctx, password);
+    if (password !== undefined) await unlockIdentity(ctx, password);
+    else if (!isIdentityUnlocked(ctx)) throw identityLockedError();
     if ((await getMailSecretsStatus(ctx.identityDir)).locked) {
       throw new HttpError(
         STATUS.Conflict,

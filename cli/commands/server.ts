@@ -30,29 +30,26 @@ export async function cmdPublishIdentity(
   );
   const summary = identity.summary;
 
-  // Fetch current server state (if any)
-  let serverIdentity: ExternalIdentity | null = null;
   try {
     const res = await fetch(
       apiUrl(server, `/api/v1/identity/${summary.fingerprint}`),
     );
     if (res.ok) {
-      const body = await res.json();
-      serverIdentity = {
-        fingerprint: body.fingerprint,
-        signingKeyType: body.signingKeyType,
-        encryptionKeyType: body.encryptionKeyType,
-        signingKey: body.signingKey,
-        encryptionKey: body.encryptionKey,
-        signingKeyDetails:
-          (body.signingKeyDetails as ExternalIdentity["signingKeyDetails"]) ??
-            { variant: "ml_dsa87" },
-        encryptionKeyDetails: (body
-          .encryptionKeyDetails as ExternalIdentity[
-            "encryptionKeyDetails"
-          ]) ?? { variant: "ml_kem1024" },
-        details: body.details ?? {},
-      };
+      const remote = await res.json();
+      if (
+        remote.signingKey !== summary.signingKey ||
+        remote.encryptionKey !== summary.encryptionKey ||
+        remote.signingKeyType !== summary.signingKeyType ||
+        remote.encryptionKeyType !== summary.encryptionKeyType
+      ) {
+        console.error(
+          "Server identity keys differ from local identity; refusing to publish.",
+        );
+        Deno.exit(1);
+      }
+      console.log(`✓ Identity published to ${server}`);
+      console.log(`  Fingerprint: ${summary.fingerprint}`);
+      return;
     } else {
       // Server returns 400 "unknown subject" (formerly 404) when the
       // fingerprint is not registered yet — treat that as "not published".
@@ -75,37 +72,8 @@ export async function cmdPublishIdentity(
     Deno.exit(1);
   }
 
-  // Ensure keys match if identity already exists
-  if (serverIdentity) {
-    if (
-      serverIdentity.signingKey !== summary.signingKey ||
-      serverIdentity.encryptionKey !== summary.encryptionKey ||
-      serverIdentity.signingKeyType !== summary.signingKeyType ||
-      serverIdentity.encryptionKeyType !== summary.encryptionKeyType
-    ) {
-      console.error(
-        "Server identity keys differ from local identity; refusing to publish.",
-      );
-      Deno.exit(1);
-    }
-  }
-
-  const serverDetails: Record<string, [string, string]> =
-    serverIdentity?.details ?? {};
-  const serverState = serverIdentity
-    ? buildStateFromExternal(serverIdentity, serverDetails)
-    : null;
-  const fromState = serverState ? computeStateHash(serverState) : null;
-
-  const nextState = buildStateFromExternal(
-    {
-      ...summary,
-      details: serverDetails,
-    },
-    serverDetails,
-  );
-  const toState = computeStateHash(nextState);
-
+  const fromState = null;
+  const toState = computeStateHash(buildStateFromExternal(summary, {}));
   const transitionMessage = stableStringify({ fromState, toState });
   const stateSignature = identity.signMessage(transitionMessage);
 

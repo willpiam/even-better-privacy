@@ -14,6 +14,7 @@ import {
   apiUrl,
   ensurePrivateDir,
   getContext,
+  getIdentityPath,
   listIdentityNames,
   readState,
   updateState,
@@ -29,7 +30,7 @@ import {
   unlockIdentity,
 } from "./unlock-session.ts";
 import {
-  nextHdIdentityIndex,
+  nextHdIdentity,
   parseHdChange,
   parseHdProfile,
   parseNonNegativeInteger,
@@ -43,39 +44,15 @@ export async function handleIdentityRoutes(
     const home = url.searchParams.get("home") ?? undefined;
     const ctx = await getContext(home ?? undefined);
     const names = await listIdentityNames(ctx.identityDir);
-    const currentState = await readState(ctx.identityDir);
-    const server = currentState?.server ?? null;
-
-    const identitiesWithFingerprints = await Promise.all(
-      names.map(async (name) => {
-        const identityCtx = await getContext(home ?? undefined, name);
-        const publicData = await loadIdentityPublic(identityCtx);
-        const fingerprint = publicData?.fingerprint ?? null;
-
-        let publishedToServer = false;
-        if (fingerprint && server) {
-          try {
-            const res = await fetch(
-              apiUrl(server, `/api/v1/identity/${fingerprint}`),
-            );
-            publishedToServer = res.ok;
-          } catch {
-            // Server unreachable, assume not published
-          }
-        }
-
-        return {
-          name,
-          fingerprint,
-          publishedToServer,
-        };
-      }),
-    );
-
-    return json({
-      identities: identitiesWithFingerprints,
-      currentIdentity: currentState?.currentIdentity ?? ctx.currentIdentity,
-    });
+    const identities = await Promise.all(names.map(async (name) => {
+      const publicData = await loadIdentityPublic({
+        ...ctx,
+        currentIdentity: name,
+        identityPath: getIdentityPath(ctx.identityDir, name),
+      });
+      return { name, fingerprint: publicData?.fingerprint ?? null };
+    }));
+    return json({ identities, currentIdentity: ctx.currentIdentity });
   }
 
   // Get public info for current identity (no password required)
@@ -179,15 +156,14 @@ export async function handleIdentityRoutes(
     const profile = parseHdProfile(body.profile);
     const account = parseNonNegativeInteger(body.account, 0);
     const change = parseHdChange(body.change);
-    const index = body.index === undefined
-      ? await nextHdIdentityIndex(ctx, seed, profile, account, change)
-      : parseNonNegativeInteger(body.index, 0);
-    const identity = Identity.fromAccount(seed, {
-      profile,
-      account,
-      change,
-      index,
-    });
+    const identity = body.index === undefined
+      ? await nextHdIdentity(ctx, seed, profile, account, change)
+      : Identity.fromAccount(seed, {
+        profile,
+        account,
+        change,
+        index: parseNonNegativeInteger(body.index, 0),
+      });
 
     await ensurePrivateDir(ctx.identityDir);
     await ensurePrivateDir(ctx.contactsDir);

@@ -12,6 +12,7 @@ import {
 } from "../../core/Payloads.ts";
 import {
   createEmailAttachmentCleartextEnvelope,
+  EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE,
   parseEncryptedEmailAttachmentPayload,
 } from "../../core/EmailAttachmentPayload.ts";
 import { getContext } from "../../cli/utils.ts";
@@ -37,6 +38,7 @@ import {
   getAddressText,
   isMessageSeen,
   mailListSearchQuery,
+  type ParsedMailAttachment,
   parseMailSourceInWorker,
   resolveMailboxFolder,
   safeImapDisconnect,
@@ -47,13 +49,24 @@ import {
 import { buildSmtpTransport, deliverSmtpAndAppendSent } from "./mail-send.ts";
 import {
   durationMs,
-  EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE,
   formatMessageId,
   hashPayload,
   parseMailAttachmentInputs,
   parseMailRecipientsInput,
   sourceByteLength,
 } from "./route-support.ts";
+
+// A token binds lazy attachment reads to the MIME snapshot the reader opened.
+const attachmentSnapshots = new Map<string, {
+  scope: string;
+  expiresAt: number;
+  attachments: ParsedMailAttachment[];
+}>();
+
+function attachmentScope(identityDir: string, account: MailAccountRecord, folder: string, uid: number): string {
+  const { imapHost, imapPort, imapSecure, username } = account.config;
+  return JSON.stringify([identityDir, account.id, account.updatedAt, imapHost, imapPort, imapSecure, username, folder, uid]);
+}
 
 export async function handleMailRoutes(
   req: Request,
@@ -526,19 +539,7 @@ export async function handleMailRoutes(
             }
             sourceBytes = sourceByteLength(one.source);
             const parseStartedAt = performance.now();
-            const parsed = await parseMailSourceInWorker(
-              one.source,
-              "message",
-              10_000,
-            ) as {
-              text?: string;
-              html?: unknown;
-              attachments: Array<{
-                filename?: string;
-                contentType?: string;
-                size?: number;
-              }>;
-            };
+            const parsed = await parseMailSourceInWorker(one.source, "message");
             parseMs = durationMs(parseStartedAt);
             const textBody = parsed.text ?? "";
             const htmlBody = parsed.html ? String(parsed.html) : "";
@@ -559,6 +560,20 @@ export async function handleMailRoutes(
                 (att.contentType ?? "application/octet-stream") ===
                   EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE,
             }));
+            let attachmentSnapshot: string | undefined;
+            // Keep at most four bounded MIME snapshots scoped to this local account.
+            if (sourceBytes <= 5 * 1024 * 1024 && attachments.some(item => item.isEbpEncryptedAttachment)) {
+              if (attachmentSnapshots.size >= 4) {
+                const oldest = attachmentSnapshots.keys().next();
+                if (!oldest.done) attachmentSnapshots.delete(oldest.value);
+              }
+              attachmentSnapshot = crypto.randomUUID();
+              attachmentSnapshots.set(attachmentSnapshot, {
+                scope: attachmentScope(ctx.identityDir, resolved.account, folder, uid),
+                expiresAt: Date.now() + 5 * 60_000,
+                attachments: parsed.attachments,
+              });
+            }
             attachMs = durationMs(attachStartedAt);
             return json({
               accountId: resolved.account.id,
@@ -573,6 +588,7 @@ export async function handleMailRoutes(
               text: textBody,
               html: htmlBody,
               attachments,
+              attachmentSnapshot,
               ebpPayload,
               ebpBodyPayloadHash,
               _timing: {
@@ -643,6 +659,36 @@ export async function handleMailRoutes(
     let parseMs = 0;
     let sourceBytes = 0;
 
+    const respondWithAttachment = (attachment: ParsedMailAttachment | undefined) => {
+      if (!attachment) throw new HttpError(STATUS.NotFound, "attachment not found");
+      const { filename, contentType, size, content } = attachment;
+      if (contentType !== EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE) {
+        throw new HttpError(STATUS.BadRequest, "attachment is not an EBP encrypted attachment");
+      }
+      if (!content) throw new HttpError(STATUS.BadRequest, "attachment payload is empty");
+      const payload = parseEncryptedEmailAttachmentPayload(JSON.parse(content));
+      return json({
+        accountId: resolved.account.id,
+        uid,
+        index,
+        filename,
+        contentType,
+        size,
+        attachmentId: payload.attachmentId,
+        ebpPayload: payload,
+        _timing: { resolveMs, fetchMs, parseMs, totalMs: durationMs(requestStartedAt), sourceBytes },
+      });
+    };
+
+    const token = url.searchParams.get("snapshot") ?? "";
+    const snapshot = attachmentSnapshots.get(token);
+    if (snapshot) {
+      if (snapshot.expiresAt <= Date.now()) attachmentSnapshots.delete(token);
+      else if (snapshot.scope === attachmentScope(ctx.identityDir, resolved.account, folder, uid)) {
+        return respondWithAttachment(snapshot.attachments[index]);
+      }
+    }
+
     const response = await withImapReconnect(
       account,
       secrets,
@@ -667,63 +713,9 @@ export async function handleMailRoutes(
           }
           sourceBytes = sourceByteLength(one.source);
           const parseStartedAt = performance.now();
-          const parsed = await parseMailSourceInWorker(
-            one.source,
-            "attachment",
-            10_000,
-          ) as {
-            attachments: Array<{
-              filename?: string;
-              contentType?: string;
-              size?: number;
-              content?: unknown;
-            }>;
-          };
+          const parsed = await parseMailSourceInWorker(one.source, "attachment");
           parseMs = durationMs(parseStartedAt);
-          const attachment = parsed.attachments[index];
-          if (!attachment) {
-            throw new HttpError(STATUS.NotFound, "attachment not found");
-          }
-          const contentType = attachment.contentType ??
-            "application/octet-stream";
-          if (contentType !== EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE) {
-            throw new HttpError(
-              STATUS.BadRequest,
-              "attachment is not an EBP encrypted attachment",
-            );
-          }
-          let raw = "";
-          if (typeof attachment.content === "string") {
-            raw = attachment.content;
-          } else if (attachment.content instanceof Uint8Array) {
-            raw = new TextDecoder().decode(attachment.content);
-          }
-          if (!raw) {
-            throw new HttpError(
-              STATUS.BadRequest,
-              "attachment payload is empty",
-            );
-          }
-          const payload = parseEncryptedEmailAttachmentPayload(
-            JSON.parse(raw),
-          );
-          return json({
-            accountId: resolved.account.id,
-            uid,
-            index,
-            filename: attachment.filename ?? "attachment",
-            contentType,
-            size: attachment.size ?? 0,
-            attachmentId: payload.attachmentId,
-            ebpPayload: payload,
-            _timing: {
-              resolveMs,
-              fetchMs,
-              parseMs,
-              totalMs: durationMs(requestStartedAt),
-              sourceBytes,
-            },
-          });
+          return respondWithAttachment(parsed.attachments[index]);
         }, { lockTimeoutMs: 10_000 });
       },
       { connectTimeoutMs: 10_000 },

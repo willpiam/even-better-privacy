@@ -34,9 +34,6 @@ import {
   saveMailStore,
 } from "./mail-account.ts";
 
-export const EBP_ENCRYPTED_ATTACHMENT_CONTENT_TYPE =
-  "application/ebp-encrypted-attachment+json";
-
 export type MailAttachmentInput = {
   fileName: string;
   mimeType: string;
@@ -333,13 +330,13 @@ export async function saveEbpMailAccount(identityDir: string, options: {
   return { accountId, accountConfig };
 }
 
-export async function nextHdIdentityIndex(
+export async function nextHdIdentity(
   ctx: CLIContext,
   seed: Uint8Array,
   profile: HdProfile,
   account: number,
   change: HdChange,
-): Promise<number> {
+): Promise<Identity> {
   const existing = new Set<string>();
   for (const name of await listIdentityNames(ctx.identityDir)) {
     const identityCtx = await getContext(undefined, name);
@@ -362,7 +359,7 @@ export async function nextHdIdentityIndex(
       change,
       index,
     });
-    if (!existing.has(identity.toFingerprint())) return index;
+    if (!existing.has(identity.toFingerprint())) return identity;
   }
   throw new HttpError(
     STATUS.BadRequest,

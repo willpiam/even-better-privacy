@@ -69,6 +69,7 @@ import {
   readStalwartConfig,
   StalwartClient,
   StalwartCreateRejected,
+  type StalwartConfig,
 } from "../stalwart.ts";
 
 // Proofs for password resets and deletes are not stored, so freshness bounds replay.
@@ -188,16 +189,30 @@ export function paymentPrefixForDomain(domain: string): PaymentPrefix | null {
 }
 
 let stalwartOverride: StalwartClient | null = null;
+let configuredStalwart: { config: StalwartConfig; client: StalwartClient } | null = null;
 
 /** Tests inject a client backed by a fake fetch. Pass null to reset. */
 export function setStalwartClientForTests(client: StalwartClient | null): void {
   stalwartOverride = client;
+  configuredStalwart = null;
 }
 
 function getStalwartClient(): StalwartClient | null {
   if (stalwartOverride) return stalwartOverride;
   const config = readStalwartConfig();
-  return config ? new StalwartClient(config) : null;
+  if (!config) {
+    configuredStalwart = null;
+    return null;
+  }
+  if (configuredStalwart) {
+    const previous = configuredStalwart.config;
+    if (previous.baseUrl === config.baseUrl && previous.token === config.token && previous.domainId === config.domainId) {
+      return configuredStalwart.client;
+    }
+  }
+  const client = new StalwartClient(config);
+  configuredStalwart = { config, client };
+  return client;
 }
 
 export function isMailSignupReady(): boolean {

@@ -14,7 +14,6 @@ import {
   ensureNewNonce,
   consumeNonce,
   getDetailRecord,
-  getDetailsMap,
   getIdentityDetailView,
   getDetailsMetaMap,
   getIdentity,
@@ -160,11 +159,6 @@ export async function handlePostIdentity(
   }
 
   const existing = await getIdentity(db, fingerprint);
-  const currentDetails = await getDetailsMap(db, fingerprint);
-  const currentState = existing
-    ? buildState(existing, currentDetails)
-    : undefined;
-
   if (existing) {
     if (
       existing.signing_key_type !== signingKeyType ||
@@ -195,17 +189,14 @@ export async function handlePostIdentity(
     signing_key_details: signingKeyDetails ?? null,
     encryption_key_details: encryptionKeyDetails ?? null,
     created_at: Date.now(),
-  }, existing ? currentDetails : {});
+  }, {});
 
   const expectedToState = computeStateHash(targetState);
   if (toState !== expectedToState) {
     return invalidIdentitySubmission();
   }
 
-  const expectedFromState = currentState
-    ? computeStateHash(currentState)
-    : null;
-  if (expectedFromState !== fromState) {
+  if (fromState !== null) {
     return invalidIdentitySubmission();
   }
 
@@ -260,12 +251,21 @@ export async function handlePostIdentity(
 export async function handleGetIdentity(
   fingerprint: string,
   db: DatabaseAdapter,
+  existenceOnly = false,
 ): Promise<Response> {
   if (fingerprint.length > LIMITS.fingerprint) {
     return json({ error: "fingerprint too long" }, 400);
   }
   if (!isValidFingerprintBech32(fingerprint)) {
     return json({ error: "fingerprint must be valid bech32" }, 400);
+  }
+
+  if (existenceOnly) {
+    const rows = await db.query<[string]>(
+      "SELECT fingerprint FROM identities WHERE fingerprint = ?",
+      [fingerprint],
+    );
+    return rows.length ? json({ fingerprint }) : json({ error: "unknown subject" }, 404);
   }
 
   const identity = await getIdentity(db, fingerprint);

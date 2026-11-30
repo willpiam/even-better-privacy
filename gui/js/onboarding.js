@@ -553,12 +553,12 @@ async function createIdentity() {
   throw lastError;
 }
 
-async function signupMailbox() {
+async function signupMailbox(password) {
   return await api("/mail/ebp-signup", {
     method: "POST",
     body: JSON.stringify({
       identity: wizard.identityName,
-      password: wizard.password,
+      password,
       username: wizard.username,
       server: wizard.server,
       emailPublication: wizard.emailPublication,
@@ -618,10 +618,12 @@ async function runCreateSteps() {
       showStep("publication");
       return;
     }
-    if (!wizard.identityCreated) {
+    const createdNow = !wizard.identityCreated;
+    if (createdNow) {
       await runTask("keys", createIdentity);
       wizard.identityCreated = true;
     }
+    let actionPassword = wizard.password;
     if (!wizard.published) {
       await runTask("publish", () =>
         api("/publish", {
@@ -633,6 +635,7 @@ async function runCreateSteps() {
           }),
         }));
       wizard.published = true;
+      actionPassword = undefined;
     }
     if (wizard.paid) {
       // Save before requesting an order so a lost response can be recovered
@@ -643,20 +646,23 @@ async function runCreateSteps() {
       if (!wizard.orderId) {
         try { wizard.orderId = localStorage.getItem(storageKey) || ""; } catch { /* storage may be unavailable */ }
       }
-      if (!wizard.orderId) {
+      if (!wizard.orderId && !createdNow) {
         const recovered = await api("/mail/ebp-payment/recover", { method: "POST", body: JSON.stringify({
-          identity: wizard.identityName, password: wizard.password, username: wizard.username, server: wizard.server,
+          identity: wizard.identityName, password: actionPassword, username: wizard.username,
+          server: wizard.server, domain: wizard.domain,
         }) });
         wizard.orderId = recovered.orderId || "";
+        actionPassword = undefined;
       }
       if (!wizard.orderId) {
         if (wizard.resuming) throw new Error("No payment order was found. Contact support if you already paid.");
         const [network, asset] = JSON.parse($("onboarding-payment-asset").value);
         const order = await api("/mail/ebp-payment/order", { method: "POST", body: JSON.stringify({
-          identity: wizard.identityName, password: wizard.password, username: wizard.username,
+          identity: wizard.identityName, password: actionPassword, username: wizard.username,
           server: wizard.server, network, asset, emailPublication: wizard.emailPublication,
         }) });
         wizard.orderId = order.orderId;
+        actionPassword = undefined;
       }
       savePendingSignup(localStorage, signupCheckpoint());
       const status = await api("/mail/ebp-payment/status", { method: "POST", body: JSON.stringify({
@@ -689,7 +695,7 @@ async function runCreateSteps() {
       }
       $("onboarding-checkout").hidden = true;
     }
-    const result = await runTask("mailbox", () => signupMailbox());
+    const result = await runTask("mailbox", () => signupMailbox(actionPassword));
     renderDone(result);
   } catch (err) {
     if (wizard.useExistingIdentity && isUnlockError(err.message)) {
