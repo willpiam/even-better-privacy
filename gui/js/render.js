@@ -239,16 +239,26 @@ export function renderHqcSetting() {
   const enabled = state.experimentalHqc;
   const toggle = document.getElementById("settings-experimental-hqc");
   if (toggle) toggle.checked = enabled;
+  const signing = document.getElementById("gen-signing");
+  if (signing) {
+    if (enabled) signing.value = "sphincs";
+    signing.disabled = enabled;
+  }
   const encryption = document.getElementById("gen-encryption");
+  if (encryption) {
+    encryption.value = enabled ? "hqc" : "kyber";
+    encryption.disabled = enabled;
+  }
   const encryptionField = document.getElementById("gen-encryption-field");
   if (encryptionField) encryptionField.hidden = !enabled;
   const profile = document.getElementById("hd-profile");
   for (const option of document.querySelectorAll("[data-hqc-profile]")) {
     option.hidden = option.disabled = !enabled;
   }
-  if (!enabled && encryption) encryption.value = "kyber";
-  if (!enabled && profile?.value.endsWith("-hqc")) {
-    profile.value = profile.value.slice(0, -4);
+  if (profile) {
+    if (enabled) profile.value = "sphincs-hqc";
+    else if (profile.value === "sphincs-hqc" || !profile.value) profile.value = "dilithium";
+    profile.disabled = enabled;
   }
 }
 

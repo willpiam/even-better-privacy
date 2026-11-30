@@ -151,8 +151,7 @@
               <select id="hd-profile">
                 <option value="dilithium">Dilithium</option>
                 <option value="sphincs">SPHINCS+</option>
-                <option value="dilithium-hqc" data-hqc-profile hidden disabled>Dilithium + HQC-5</option>
-                <option value="sphincs-hqc" data-hqc-profile hidden disabled>SPHINCS+ + HQC-5</option>
+                <option value="sphincs-hqc" data-hqc-profile hidden disabled>SPHINCS+ and HQC-5</option>
               </select>
             </label>
             <label>Account
@@ -1881,9 +1880,9 @@
           <h3>Identity</h3>
           <label class="inline">
             <input id="settings-experimental-hqc" type="checkbox" />
-            Enable experimental HQC-5
+            No lattices - experimental
           </label>
-          <p class="small muted">HQC is pending standardization. HQC identities use <code>ebp_test</code> fingerprints.</p>
+          <p class="small muted">New identities use SPHINCS+ and HQC-5 with <code>ebp_test</code> fingerprints. Accounts use test.pqpost.com and may be removed when HQC changes.</p>
           <label class="inline">
             <input
               id="settings-enforce-password-policy"

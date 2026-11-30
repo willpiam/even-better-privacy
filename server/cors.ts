@@ -1,3 +1,5 @@
+import { MAIL_MODE_HEADER } from "../common/NoLattices.ts";
+
 // =============================================================================
 // CORS Configuration
 // =============================================================================
@@ -77,7 +79,7 @@ export function buildCorsHeaders(origin: string | null, req?: Request): Record<s
     : (origin && isOriginAllowed(origin, req) ? origin : "");
 
   const headers: Record<string, string> = {
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": `content-type, ${MAIL_MODE_HEADER}`,
     "access-control-allow-methods": "GET,POST,OPTIONS",
   };
 

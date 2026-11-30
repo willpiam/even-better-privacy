@@ -1,6 +1,8 @@
 import {identityIsPublished} from "../../common/Discovery.ts";
 import { writePrivateFileAtomic } from "../../cli/atomic-file.ts";
 import { Identity } from "../../core/Identity.ts";
+import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
+import { hasNoLatticesKeyTypes, NO_LATTICES_IDENTITY_REQUIRED } from "../../common/NoLattices.ts";
 import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import { validatePassword } from "../../common/PasswordPolicy.ts";
 import {
@@ -286,12 +288,13 @@ export async function handleIdentityRoutes(
     const name = typeof body.name === "string" && body.name.length > 0
       ? body.name
       : undefined;
+    const noLattices = isExperimentalHqcEnabled();
     const signingType = typeof body.signingType === "string"
       ? body.signingType
-      : "dilithium";
+      : noLattices ? "sphincs" : "dilithium";
     const encryptionType = typeof body.encryptionType === "string"
       ? body.encryptionType
-      : "kyber";
+      : noLattices ? "hqc" : "kyber";
     const password = typeof body.password === "string"
       ? body.password
       : undefined;
@@ -332,6 +335,9 @@ export async function handleIdentityRoutes(
         STATUS.BadRequest,
         "invalid encryption type (kyber or hqc)",
       );
+    }
+    if (noLattices && !hasNoLatticesKeyTypes(signingType, encryptionType)) {
+      throw new HttpError(STATUS.BadRequest, NO_LATTICES_IDENTITY_REQUIRED);
     }
 
     try {

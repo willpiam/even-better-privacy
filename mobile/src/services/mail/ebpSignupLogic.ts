@@ -1,16 +1,18 @@
 import {validateMailUsername, type MailUsernameCheck} from '../../../../common/MailUsername';
 import type {EmailPublication} from '../../../../common/EmailDetails';
 import {parseMailboxTerms, type MailboxTerms} from '../../../../common/MailboxTerms';
+import {TEST_MAIL_DOMAIN} from '../../../../common/NoLattices';
 import {DEFAULT_MAIL_ACCOUNT, type MailAccountRecord} from './types';
 
 export {validateMailUsername};
+export {TEST_MAIL_DOMAIN};
 export type {MailUsernameCheck};
 
 export type MailEndpoint = {host: string; port: number; secure: boolean};
 
 export type EbpSignupConfig =
   | {enabled: false}
-  | {enabled: true; domain: string; imap: MailEndpoint; smtp: MailEndpoint; mailboxTerms?: MailboxTerms};
+  | {enabled: true; domain: string; imap: MailEndpoint; smtp: MailEndpoint; mailboxTerms?: MailboxTerms; noLattices?: true};
 
 export type EbpSignupResult = {
   email: string;
@@ -44,7 +46,11 @@ export function parseSignupConfig(body: unknown): EbpSignupConfig {
   }
   const mailboxTerms = parseMailboxTerms(b.mailboxTermsVersion);
   if (b.mailboxTermsVersion !== undefined && !mailboxTerms) return {enabled: false};
-  return {enabled: true, domain: b.domain, imap, smtp, ...(mailboxTerms && {mailboxTerms})};
+  return {
+    enabled: true, domain: b.domain, imap, smtp,
+    ...(mailboxTerms && {mailboxTerms}),
+    ...(b.noLattices === true && {noLattices: true}),
+  };
 }
 
 export function buildMailAddress(username: string, domain: string): string {
@@ -297,10 +303,8 @@ export function managedMailboxRestoreHint(email: string): string {
   return `This identity has a verified mailbox (${email}). Open the Mail tab and choose Restore mailbox access.`;
 }
 
-export const TEST_MAIL_DOMAIN = 'test.pqpost.com';
 export const PRODUCTION_KEY_SERVER = 'https://keys.pqpost.com';
 export const TEST_CHECKOUT_ORIGIN = 'https://test.pqpost.com';
-export const MAIL_TEST_MODE_HEADER = 'x-ebp-mail-mode';
 const TEST_PAYMENT_NETWORKS = new Set(['ethereum-sepolia', 'cardano-preview']);
 const ORDER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

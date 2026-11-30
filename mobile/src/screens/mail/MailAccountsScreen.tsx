@@ -29,6 +29,7 @@ import {
 } from '../../services/mail/accountStore';
 import {getMailTestMode, getServerUrl} from '../../services/settings';
 import {emailDetailMatches} from '../../../../common/EmailDetails';
+import {isExperimentalFingerprint} from '../../../../common/NoLattices';
 import {isManagedMailAddress, TEST_MAIL_DOMAIN} from '../../services/mail/ebpSignupLogic';
 import {
   EbpMailApiError,
@@ -125,9 +126,10 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
     setRestoreEmail(undefined);
     try {
       const server = await getServerUrl();
-      const cfg = await fetchEbpSignupConfig(server);
       const identity = await readCurrentIdentityPublic();
-      if (cfg.enabled && identity?.name === name) {
+      if (identity?.name === name) {
+        const cfg = await fetchEbpSignupConfig(server, isExperimentalFingerprint(identity.publicData.fingerprint));
+        if (!cfg.enabled) return;
         const publication = await lookupVerifiedManagedEmail(
           server,
           identity.publicData.fingerprint,
@@ -225,8 +227,12 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
     try {
       setStatus('');
       const server = await getServerUrl();
-      const config = await fetchEbpSignupConfig(server, !!restoreEmail && isManagedMailAddress(restoreEmail, TEST_MAIL_DOMAIN));
       const name = await getCurrentIdentityRequired();
+      const identity = await readCurrentIdentityPublic();
+      const testMode = restoreEmail
+        ? isManagedMailAddress(restoreEmail, TEST_MAIL_DOMAIN)
+        : identity?.name === name && isExperimentalFingerprint(identity.publicData.fingerprint);
+      const config = await fetchEbpSignupConfig(server, testMode);
       const inputs = {identityName: name, password, server, expectedEmail: restoreEmail};
       const res = await resetEbpMailbox({
         ...inputs,

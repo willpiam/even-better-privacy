@@ -1,5 +1,13 @@
 import { MAX_ENCRYPTED_FILE_BYTES } from "../../common/FileLimits.ts";
 import { type MailboxTerms, parseMailboxTerms } from "../../common/MailboxTerms.ts";
+import {
+  MAIL_MODE_HEADER,
+  NO_LATTICES_IDENTITY_REQUIRED,
+  NO_LATTICES_MAIL_MODE,
+  NO_LATTICES_PROFILE,
+  TEST_MAIL_DOMAIN,
+} from "../../common/NoLattices.ts";
+import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
 import { Identity } from "../../core/Identity.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
 import { isHdProfile, type HdChange, type HdProfile } from "../../core/HdPath.ts";
@@ -145,9 +153,15 @@ export function durationMs(startedAt: number): number {
 }
 
 export function parseHdProfile(value: unknown): HdProfile {
-  if (value === undefined || value === null) return "dilithium";
-  if (isHdProfile(value)) return value;
-  throw new HttpError(STATUS.BadRequest, "Invalid HD identity profile");
+  const noLattices = isExperimentalHqcEnabled();
+  const profile = value ?? (noLattices ? NO_LATTICES_PROFILE : "dilithium");
+  if (!isHdProfile(profile)) {
+    throw new HttpError(STATUS.BadRequest, "Invalid HD identity profile");
+  }
+  if (noLattices && profile !== NO_LATTICES_PROFILE) {
+    throw new HttpError(STATUS.BadRequest, NO_LATTICES_IDENTITY_REQUIRED);
+  }
+  return profile;
 }
 
 export function parseHdChange(value: unknown): HdChange {
@@ -170,6 +184,7 @@ export function parseNonNegativeInteger(
 export type EbpMailConfig = {
   enabled: boolean;
   domain?: string;
+  noLattices?: boolean;
   imap?: { host: string; port: number; secure: boolean };
   smtp?: { host: string; port: number; secure: boolean };
   mailboxTerms?: MailboxTerms;
@@ -177,11 +192,11 @@ export type EbpMailConfig = {
 
 export async function fetchEbpMailConfig(
   server: string,
-  mode?: "test",
+  mode?: "test" | typeof NO_LATTICES_MAIL_MODE,
 ): Promise<EbpMailConfig> {
   let res: Response;
   try {
-    res = await fetch(apiUrl(server, "/api/v1/mail/signup/config"), mode ? {headers: {"x-ebp-mail-mode": mode}} : undefined);
+    res = await fetch(apiUrl(server, "/api/v1/mail/signup/config"), mode ? {headers: {[MAIL_MODE_HEADER]: mode}} : undefined);
   } catch (e) {
     throw new HttpError(
       STATUS.BadGateway,
@@ -202,6 +217,10 @@ export async function fetchEbpMailConfig(
   const { mailboxTermsVersion, ...config } = await res.json() as EbpMailConfig & {
     mailboxTermsVersion?: unknown;
   };
+  if (mode === NO_LATTICES_MAIL_MODE &&
+    (config.domain !== TEST_MAIL_DOMAIN || config.noLattices !== true)) {
+    return { enabled: false };
+  }
   const mailboxTerms = parseMailboxTerms(mailboxTermsVersion);
   if (mailboxTermsVersion !== undefined && !mailboxTerms) {
     throw new HttpError(STATUS.BadGateway, "invalid mailbox terms version from key server");

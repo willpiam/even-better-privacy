@@ -10,13 +10,13 @@ import type { IdentityRow } from "../types.ts";
 import { buildMessageHashEnvelope, buildMessageHashEnvelopeFromHash, buildPurposeHashEnvelope, sha256Hex } from "../../core/MessageHash.ts";
 import { canonicalJsonStringify } from "../../core/CanonicalJson.ts";
 import { stringToHex } from "../../core/Hex.ts";
+import type { Identity } from "../../core/Identity.ts";
+import { buildIdentityStateFromExternal } from "../../core/StateHash.ts";
 
 const textEncoder = new TextEncoder();
 
 type SigningKeyLike = {
-  variant: string;
   sign: (message: string) => string;
-  publicKey: string;
 };
 
 export function createSphincsIdentity(): { identity: IdentityRow; signingKey: SphincsSigningKey } {
@@ -115,6 +115,18 @@ export function createSignedProof(
   const signedRecord = { ...payload, signature };
 
   return { proof: stringToHex(canonicalJsonStringify(signedRecord)), record: signedRecord };
+}
+
+export function identityRegistrationPayload(identity: Identity) {
+  const summary = identity.summary;
+  const fromState = null;
+  const toState = computeStateHash(buildIdentityStateFromExternal(summary, {}));
+  return {
+    ...summary,
+    fromState,
+    toState,
+    stateSignature: identity.signMessage(stableStringify({ fromState, toState }), ""),
+  };
 }
 
 export function createRevocationCertificate(

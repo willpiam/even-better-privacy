@@ -17,11 +17,11 @@ import {
 import {managedMailboxRestoreHint} from '../services/mail/ebpSignupLogic';
 import type {HdChange, HdProfile} from '../ebpCore';
 import {isExperimentalHqcEnabled} from '../../../core/Hqc';
-import {hdEncryptionKeyType, hdSigningKeyType} from '../../../core/HdPath';
+import {isExperimentalFingerprint, NO_LATTICES_PROFILE} from '../../../common/NoLattices';
 
 async function managedMailboxHint(fingerprint: string): Promise<string> {
   const server = await getServerUrl();
-  const cfg = await fetchEbpSignupConfig(server);
+  const cfg = await fetchEbpSignupConfig(server, isExperimentalFingerprint(fingerprint));
   if (!cfg.enabled) {
     return '';
   }
@@ -48,7 +48,7 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   const [mnemonic, setMnemonic] = useState('');
   const [confirmMnemonic, setConfirmMnemonic] = useState('');
   const [passphrase, setPassphrase] = useState('');
-  const [profile, setProfile] = useState<HdProfile>('dilithium');
+  const [standardProfile, setStandardProfile] = useState<'dilithium' | 'sphincs'>('dilithium');
   const [change, setChange] = useState<HdChange>('external');
   const [overwrite, setOverwrite] = useState(false);
   const [account, setAccount] = useState('0');
@@ -61,12 +61,9 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   const [busyMessage, setBusyMessage] = useState('Working…');
   const [experimentalHqc, setExperimentalHqc] = useState(isExperimentalHqcEnabled);
   useFocusEffect(useCallback(() => {
-    const enabled = isExperimentalHqcEnabled();
-    setExperimentalHqc(enabled);
-    if (!enabled) setProfile(hdSigningKeyType);
+    setExperimentalHqc(isExperimentalHqcEnabled());
   }, []));
-  const signingProfile = hdSigningKeyType(profile);
-  const encryptionType = hdEncryptionKeyType(profile);
+  const profile: HdProfile = experimentalHqc ? NO_LATTICES_PROFILE : standardProfile;
 
   const onGenerate = () => {
     const next = createHdMnemonic(256);
@@ -253,25 +250,20 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
         onChangeText={setPassword}
         secureTextEntry
       />
-      <SectionTitle>Signing algorithm</SectionTitle>
-      <SegmentedControl
-        value={signingProfile}
-        onChange={v => setProfile((encryptionType === 'hqc' ? `${v}-hqc` : v) as HdProfile)}
-        options={[
-          {label: 'ML-DSA', value: 'dilithium'},
-          {label: 'SLH-DSA', value: 'sphincs'},
-        ]}
-      />
-      {experimentalHqc && (
+      {experimentalHqc ? (
         <>
-          <SectionTitle>Encryption algorithm</SectionTitle>
+          <SectionTitle>Identity profile</SectionTitle>
+          <Text style={styles.changeHint}>SPHINCS+ and HQC-5 (experimental)</Text>
+        </>
+      ) : (
+        <>
+          <SectionTitle>Signing algorithm</SectionTitle>
           <SegmentedControl
-            testID="hd-encryption"
-            value={encryptionType}
-            onChange={v => setProfile(v === 'hqc' ? `${signingProfile}-hqc` : signingProfile)}
+            value={standardProfile}
+            onChange={value => setStandardProfile(value as 'dilithium' | 'sphincs')}
             options={[
-              {label: 'ML-KEM-1024', value: 'kyber'},
-              {label: 'HQC-5', value: 'hqc'},
+              {label: 'ML-DSA', value: 'dilithium'},
+              {label: 'SLH-DSA', value: 'sphincs'},
             ]}
           />
         </>

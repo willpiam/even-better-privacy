@@ -164,17 +164,17 @@ standardization is pending. [NIST post-quantum cryptography project](https://csr
 
 #### Experimental HQC
 
-Enable **Experimental HQC-5** in the desktop or mobile settings, or run
-`ebp settings hqc on` in the CLI. Select HQC when generating an identity
-(`ebp generate NAME --encryption hqc`). For HD creation or recovery, select
-`dilithium-hqc` or `sphincs-hqc`. Local and server discovery use the same
-profile as creation. Set `EBP_ENABLE_HQC=true` on a key server to accept HQC
-identity publication.
+Enable **No lattices - experimental** in the desktop or mobile settings, or
+run `ebp settings no-lattices on` in the CLI. New identities use SPHINCS+
+(SLH-DSA) and HQC-5, the largest HQC parameter set. HD creation and discovery
+use the `sphincs-hqc` profile. Experimental identities have `ebp_testsh`
+fingerprints and can register hosted email only at `test.pqpost.com`.
+These test accounts may be removed when HQC changes.
 
-HQC-5 is the largest parameter set. Its identities use `ebp_testdh` with
-ML-DSA and `ebp_testsh` with SLH-DSA. Existing ML-KEM identities use `ebpdk`
-or `ebpsk`. The experimental wire variant `hqc_5_v5_1` pins the HQC team's
-November 2026 v5.1 specification while NIST standardization is pending.
+The wire variant `hqc_5_v5_1` pins the HQC team's November 2026 v5.1
+specification while NIST standardization is pending. Key servers accept this
+experimental profile by default. Set `EBP_ENABLE_HQC=false` to pause new
+experimental registrations. [Experimental mailbox retirement](docs/pqpost-privacy-operations.md#experimental-hqc-mailboxes)
 [HQC specification](https://pqc-hqc.org/doc/hqc_specifications_v5.1.pdf), [NIST selection](https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection)
 
 The TypeScript clients use `@webpqc/hqc` 0.0.1 for deterministic key

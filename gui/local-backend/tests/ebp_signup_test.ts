@@ -6,6 +6,8 @@ import { hexToString } from "../../../core/Hex.ts";
 import { sha256Hex } from "../../../core/MessageHash.ts";
 import { MAILBOX_PUBLICATION_NOTICE_VERSION } from "../../../common/EmailDetails.ts";
 import { MAILBOX_TERMS_VERSION } from "../../../common/MailboxTerms.ts";
+import { setExperimentalHqcEnabled } from "../../../core/Hqc.ts";
+import { MAIL_MODE_HEADER, NO_LATTICES_MAIL_MODE } from "../../../common/NoLattices.ts";
 
 const TEST_TOKEN = "s".repeat(64);
 const PASSWORD = "Correct-Horse-Battery-9";
@@ -54,10 +56,12 @@ async function withEnv(
   let signupStatus = 200;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const mode = new Headers(init?.headers).get(MAIL_MODE_HEADER);
     if (url.pathname === "/api/v1/mail/signup/config") {
       return jsonResponse({
         enabled: true,
         domain: DOMAIN,
+        ...(mode === NO_LATTICES_MAIL_MODE && { noLattices: true }),
         imap: { host: MAIL_HOST, port: 993, secure: true },
         smtp: { host: MAIL_HOST, port: 465, secure: true },
       });
@@ -80,6 +84,7 @@ async function withEnv(
     }
     if (url.pathname === "/api/v1/mail/signup") {
       const body = JSON.parse(String(init?.body)) as SignupBody;
+      if (body.fingerprint.startsWith("ebp_testsh1")) assertEquals(mode, NO_LATTICES_MAIL_MODE);
       signups.push(body);
       if (signupStatus !== 200) {
         return jsonResponse({ error: "That address is taken." }, signupStatus);
@@ -262,6 +267,44 @@ Deno.test({
       const nonces = payments.map(payment => JSON.parse(hexToString(String(payment.proof))).nonce);
       nonces.push(JSON.parse(hexToString(identity.details.get("name")![1])).nonce);
       assertEquals(nonces.sort(), [0, 1, 2]);
+    });
+  },
+});
+
+Deno.test({
+  name: "ebp-signup: experimental mode creates a test HD identity and blocks an existing lattice identity",
+  permissions: { read: true, write: true, env: true, net: true, sys: ["hostname"] },
+  fn: async () => {
+    await withEnv(async (home, signups) => {
+      await createIdentity(home);
+      await setExperimentalHqcEnabled(true);
+      try {
+        const signup = (identity: string) => handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
+          home, identity, server: SERVER, password: PASSWORD, username: "experimentaluser",
+        }));
+        const rejected = await signup("wizard");
+        assertEquals(rejected.status, 400);
+        assert((await rejected.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+        assertEquals(signups.length, 0);
+
+        const generated = await handleRequest(req("POST", "/api/v1/hd/identity", {
+          home,
+          name: "experimental",
+          password: PASSWORD,
+          mnemonic: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        }));
+        const { identity } = await generated.json();
+        assertEquals(generated.status, 201);
+        assert(identity.fingerprint.startsWith("ebp_testsh1"));
+        assertEquals(identity.hdProvenance.profile, "sphincs-hqc");
+        const result = await signup("experimental");
+        assertEquals(result.status, 200);
+        const { email } = await result.json();
+        assertEquals(email, "experimentaluser@test.pqpost.com");
+        assertEquals(signups.map(signup => signup.fingerprint), [identity.fingerprint]);
+      } finally {
+        await setExperimentalHqcEnabled(false);
+      }
     });
   },
 });

@@ -4,6 +4,7 @@ import {
   createIdentityPayload,
   createRevocationCertificate,
   createSignedProof,
+  identityRegistrationPayload,
 } from "./helpers.ts";
 import {
   buildMessageHashEnvelopeFromHash,
@@ -13,7 +14,6 @@ import { getDetailRecord } from "../db/index.ts";
 import { installVerificationSmtp } from "./verification_smtp_fixture.ts";
 import { setExperimentalHqcEnabled } from "../../core/Hqc.ts";
 import { Identity } from "../../core/Identity.ts";
-import { buildIdentityStateFromExternal, computeStateHash, stableStringify } from "../../core/StateHash.ts";
 
 function signHashedMessageForTest(
   message: string,
@@ -76,31 +76,30 @@ async function registerIdentity(mod: MainModule) {
 }
 
 Deno.test({
-  name: "HQC publication requires the server setting and preserves the test fingerprint",
+  name: "HQC publication requires SPHINCS+, preserves the test fingerprint, and can be paused",
   // The SQLite FFI library stays loaded for the lifetime of the test process.
   sanitizeResources: false,
   async fn() {
     const previous = Deno.env.get("EBP_ENABLE_HQC");
     await setExperimentalHqcEnabled(true);
     try {
-      Deno.env.delete("EBP_ENABLE_HQC");
-      const identity = new Identity("dilithium", "hqc");
-      const summary = identity.summary;
-      const fromState = null;
-      const toState = computeStateHash(buildIdentityStateFromExternal(summary, {}));
+      Deno.env.set("EBP_ENABLE_HQC", "false");
+      const identity = new Identity("sphincs", "hqc");
+      const summary = identityRegistrationPayload(identity);
+      assert(summary.fingerprint.startsWith("ebp_testsh1"));
       await withServer(async mod => {
-        const register = () => mod.handleRequest(new Request("http://localhost/api/v1/identity", {
+        const register = (payload = summary) => mod.handleRequest(new Request("http://localhost/api/v1/identity", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            ...summary,
-            fromState,
-            toState,
-            stateSignature: identity.signMessage(stableStringify({ fromState, toState }), ""),
-          }),
+          body: JSON.stringify(payload),
         }));
-        assertEquals((await register()).status, 400);
-        Deno.env.set("EBP_ENABLE_HQC", "true");
+        const paused = await register();
+        assertEquals(paused.status, 400);
+        assertEquals((await paused.json()).error, "Experimental HQC is disabled on this server.");
+        Deno.env.delete("EBP_ENABLE_HQC");
+        const lattice = await register(identityRegistrationPayload(new Identity("dilithium", "hqc")));
+        assertEquals(lattice.status, 400);
+        assert((await lattice.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
         const response = await register();
         assertEquals(response.status, 200);
         assertEquals((await response.json()).fingerprint, summary.fingerprint);

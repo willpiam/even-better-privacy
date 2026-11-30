@@ -1,6 +1,10 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.6";
-import { createIdentityPayload, createSignedProof } from "./helpers.ts";
+import { createIdentityPayload, createSignedProof, identityRegistrationPayload } from "./helpers.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { Identity } from "../../core/Identity.ts";
+import { setExperimentalHqcEnabled } from "../../core/Hqc.ts";
+import { HQC_VARIANT } from "../../core/KemProfiles.ts";
+import { MAIL_MODE_HEADER, NO_LATTICES_MAIL_MODE, TEST_MAIL_DOMAIN } from "../../common/NoLattices.ts";
 import { MAILBOX_TERMS_VERSION } from "../../common/MailboxTerms.ts";
 import {
   type EmailPublication,
@@ -110,8 +114,10 @@ async function withServer(
   }
 }
 
-async function registerIdentity(mod: MainModule) {
-  const { payload, fingerprint, signingKey } = createIdentityPayload();
+async function registerIdentity(mod: MainModule, identity?: Identity) {
+  const { payload, fingerprint, signingKey } = identity
+    ? { payload: identityRegistrationPayload(identity), fingerprint: identity.toFingerprint(), signingKey: identity.signingKey }
+    : createIdentityPayload();
   const res = await mod.handleRequest(
     new Request("http://localhost/api/v1/identity", {
       method: "POST",
@@ -161,8 +167,9 @@ async function signup(
   acceptedMailboxTermsVersion?: string,
 ): Promise<Response> {
   const primaryDomain = Deno.env.get("MAIL_DOMAIN");
-  const domain = primaryDomain === "pqpost.com" && headers["x-ebp-mail-mode"] === "test"
-    ? "test.pqpost.com"
+  const domain = primaryDomain === "pqpost.com" &&
+      (headers[MAIL_MODE_HEADER] === "test" || headers[MAIL_MODE_HEADER] === NO_LATTICES_MAIL_MODE)
+    ? TEST_MAIL_DOMAIN
     : primaryDomain;
   const { path, detail } = publishedMailboxDetail(`${username.trim().toLowerCase()}@${domain}`, emailPublication ?? "plaintext");
   const { proof } = createSignedProof(identity.signingKey, {
@@ -267,6 +274,64 @@ Deno.test("a configured production domain ID still provisions the exact test mai
       assertEquals(record.detailsMeta[path].verified, true);
     }
   }, { domain: "pqpost.com", domainId: "d1" });
+});
+
+Deno.test("experimental mailbox provisioning isolates the HQC variant and production domain", async () => {
+  const previous = Deno.env.get("EBP_ENABLE_HQC");
+  const headers = { [MAIL_MODE_HEADER]: NO_LATTICES_MAIL_MODE };
+  await setExperimentalHqcEnabled(true);
+  Deno.env.set("EBP_ENABLE_HQC", "true");
+  try {
+    await withServer(async (mod, stalwart) => {
+      const config = await mod.handleRequest(new Request("http://localhost/api/v1/mail/signup/config", { headers }));
+      const { enabled, domain, noLattices } = await config.json();
+      assertEquals({ enabled, domain, noLattices }, { enabled: true, domain: TEST_MAIL_DOMAIN, noLattices: true });
+
+      const normal = await registerIdentity(mod);
+      const experimental = await registerIdentity(mod, new Identity("sphincs", "hqc"));
+      const username = "experimentbox";
+      const wrongDomain = await signup(mod, experimental, username);
+      assertEquals(wrongDomain.status, 400);
+      assert((await wrongDomain.json()).error.includes("only register @test.pqpost.com"));
+      const wrongIdentity = await signup(mod, normal, username, 0, headers);
+      assertEquals(wrongIdentity.status, 400);
+      assert((await wrongIdentity.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+
+      const db = await mod.getDbForTests();
+      const setVariant = async (variant: string) => {
+        await db.query("UPDATE identities SET encryption_key_details = ? WHERE fingerprint = ?",
+          [JSON.stringify({ variant }), experimental.fingerprint]);
+      };
+      await setVariant("hqc_retired_fixture");
+      const retired = await signup(mod, experimental, username, 0, headers);
+      assertEquals(retired.status, 400);
+      assert((await retired.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+      assertEquals(stalwart.calls, []);
+      assertEquals(await db.query("SELECT id FROM mailboxes"), []);
+
+      await setVariant(HQC_VARIANT);
+      const test = await signup(mod, experimental, username, 0, headers);
+      assertEquals(test.status, 200);
+      const testBox = await test.json();
+      assertEquals(testBox.email, `${username}@${TEST_MAIL_DOMAIN}`);
+      const production = await signup(mod, normal, username);
+      assertEquals(production.status, 200);
+      assertEquals((await production.json()).email, `${username}@pqpost.com`);
+      assertEquals(await db.query(
+        `SELECT m.domain, i.encryption_key_details FROM mailboxes m
+         JOIN identities i ON i.fingerprint = m.identity_fingerprint WHERE m.domain = ?`,
+        [TEST_MAIL_DOMAIN],
+      ), [[TEST_MAIL_DOMAIN, JSON.stringify({ variant: HQC_VARIANT })]]);
+
+      await deleteHostedMailboxByAddress(db, testBox.email, experimental.fingerprint);
+      assertEquals([...stalwart.accounts.values()].map(account => account.domainId), ["d1"]);
+      assertEquals(await db.query("SELECT domain FROM mailboxes"), [["pqpost.com"]]);
+    }, { domain: "pqpost.com", domainId: "d1" });
+  } finally {
+    if (previous === undefined) Deno.env.delete("EBP_ENABLE_HQC");
+    else Deno.env.set("EBP_ENABLE_HQC", previous);
+    await setExperimentalHqcEnabled(false);
+  }
 });
 
 Deno.test("username-available rejects reserved and accepts free names", async () => {

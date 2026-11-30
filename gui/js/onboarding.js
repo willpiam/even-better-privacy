@@ -90,6 +90,7 @@ function setHint(id, text, kind = "") {
 }
 
 function selectedIdentityName() {
+  if (state.experimentalHqc && !state.currentFingerprint?.startsWith("ebp_testsh1")) return "";
   const name = state.currentIdentity;
   return typeof name === "string" && name.trim() ? name.trim() : "";
 }

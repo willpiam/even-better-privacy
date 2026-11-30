@@ -6,6 +6,10 @@ import AppButton from '../src/components/AppButton';
 import TextField from '../src/components/TextField';
 import {getMailTestMode} from '../src/services/settings';
 import {publishIdentity} from '../src/services/publish';
+import {randomHex, validatePassword} from '../src/ebpCore';
+import {createHdIdentity, createHdMnemonic} from '../src/services/hd';
+import {isExperimentalHqcEnabled} from '../../core/Hqc';
+import {NO_LATTICES_MAIL_MODE} from '../../common/NoLattices';
 import {
   checkEbpUsername,
   createTestPaymentOrder,
@@ -39,6 +43,9 @@ jest.mock('../src/components/FoxArt', () => ({
 }));
 jest.mock('@react-native-clipboard/clipboard', () => ({setString: jest.fn()}));
 jest.mock('react-native-share', () => ({open: jest.fn()}));
+jest.mock('../../core/Hqc', () => ({
+  isExperimentalHqcEnabled: jest.fn(() => false),
+}));
 jest.mock('../src/ebpCore', () => ({
   randomHex: jest.fn(),
   validatePassword: jest.fn(),
@@ -52,10 +59,15 @@ jest.mock('../src/services/publish', () => ({
 }));
 jest.mock('../src/services/storage', () => ({
   getCurrentIdentity: async () => 'Personal',
+  listIdentities: async () => [{
+    name: 'Personal', fingerprint: 'ebpdk1fixture', signingKeyType: 'dilithium', encryptionKeyType: 'kyber',
+  }],
+  setCurrentIdentity: jest.fn(),
 }));
 jest.mock('../src/services/mail/accountStore', () => ({readMailStore: jest.fn()}));
 jest.mock('../src/services/settings', () => ({
   getServerUrl: async () => require('../src/config/constants').DEFAULT_SERVER_URL,
+  getEnforcePasswordPolicy: async () => true,
   getMailTestMode: jest.fn(async () => false),
 }));
 jest.mock('../src/services/mail/ebpSignup', () => ({
@@ -116,6 +128,7 @@ async function createMailbox(publication = 'opaque') {
 beforeEach(async () => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  jest.mocked(isExperimentalHqcEnabled).mockReturnValue(false);
   await AsyncStorage.clear();
   jest
     .mocked(fetchEbpSignupConfig)
@@ -206,6 +219,39 @@ it('creates long test names without payment assets or checkout', async () => {
   expect(fetchTestPaymentAssets).not.toHaveBeenCalled();
   expect(createTestPaymentOrder).not.toHaveBeenCalled();
   expect(fetchPaymentOrderStatus).not.toHaveBeenCalled();
+});
+
+it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode', async () => {
+  jest.mocked(isExperimentalHqcEnabled).mockReturnValue(true);
+  const experimentalConfig = {...config(true), noLattices: true as const};
+  jest.mocked(fetchEbpSignupConfig).mockResolvedValue(experimentalConfig);
+  jest.mocked(validatePassword).mockReturnValue({ok: true, strength: 4});
+  jest.mocked(createHdMnemonic).mockReturnValue('abandon '.repeat(11) + 'about');
+  jest.mocked(randomHex).mockReturnValueOnce('0').mockReturnValueOnce('1').mockReturnValueOnce('2');
+  jest.mocked(getMailTestMode).mockResolvedValue(true);
+  await act(async () => { tree = renderer.create(<OnboardingWizardScreen />); });
+  expect(has('onboarding-use-current')).toBe(false);
+  await press('onboarding-start');
+  expect(has('onboarding-domain-production')).toBe(false);
+  await enterUsername('longusername');
+  await press('onboarding-address-next');
+  await act(async () => {
+    tree.root.findAllByProps({testID: 'onboarding-email-publication-opaque'})[0].props.onPress();
+  });
+  await press('onboarding-publication-next');
+  await act(async () => {
+    field('onboarding-password').props.onChangeText('secret');
+    field('onboarding-password-confirm').props.onChangeText('secret');
+  });
+  await press('onboarding-password-next');
+  await press('onboarding-phrase-next');
+  await act(async () => {
+    for (const index of [1, 2, 3]) field(`onboarding-quiz-${index}`).props.onChangeText('abandon');
+  });
+  await press('onboarding-create');
+  expect(fetchEbpSignupConfig).toHaveBeenCalledWith(PRODUCTION_KEY_SERVER, NO_LATTICES_MAIL_MODE);
+  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({profile: 'sphincs-hqc'}));
+  expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({config: experimentalConfig, testMode: true}));
 });
 
 it('requires eligibility and agreement to the current terms before publishing for a new mailbox', async () => {

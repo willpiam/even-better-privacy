@@ -1,5 +1,7 @@
 import {Identity, validatePassword} from '../ebpCore';
 import type {EncryptionKeyOptions} from '../../../core/Keys';
+import {isExperimentalHqcEnabled} from '../../../core/Hqc';
+import {hasNoLatticesKeyTypes, NO_LATTICES_IDENTITY_REQUIRED} from '../../../common/NoLattices';
 import type {SigningType, StoredIdentityMeta} from '../types';
 import {getEnforcePasswordPolicy} from './settings';
 import {persistIdentity} from './storage';
@@ -37,14 +39,20 @@ export function enforceAtLeastOneExportKey(
 export async function createRandomIdentity(params: {
   name: string;
   password: string;
-  signingType: SigningType;
+  signingType?: SigningType;
   encryptionType?: EncryptionKeyOptions;
   overwrite?: boolean;
 }): Promise<StoredIdentityMeta> {
-  if (!['dilithium', 'sphincs'].includes(params.signingType)) {
+  const noLattices = isExperimentalHqcEnabled();
+  const signingType = params.signingType ?? (noLattices ? 'sphincs' : 'dilithium');
+  const encryptionType = params.encryptionType ?? (noLattices ? 'hqc' : 'kyber');
+  if (!['dilithium', 'sphincs'].includes(signingType)) {
     throw new Error(
-      `Invalid signing key type: ${params.signingType}. Use 'dilithium' or 'sphincs'.`,
+      `Invalid signing key type: ${signingType}. Use 'dilithium' or 'sphincs'.`,
     );
+  }
+  if (noLattices && !hasNoLatticesKeyTypes(signingType, encryptionType)) {
+    throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
   }
   const enforce = await getEnforcePasswordPolicy();
   const passwordCheck = validatePassword(params.password, {
@@ -54,7 +62,7 @@ export async function createRandomIdentity(params: {
     throw new Error(passwordCheck.reason);
   }
 
-  const identity = new Identity(params.signingType, params.encryptionType ?? 'kyber');
+  const identity = new Identity(signingType, encryptionType);
   return persistIdentity({
     name: params.name,
     password: params.password,

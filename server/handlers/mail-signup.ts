@@ -2,6 +2,11 @@ import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
 import { MAILBOX_TERMS_VERSION } from "../../common/MailboxTerms.ts";
 import {
+  MAIL_MODE_HEADER,
+  NO_LATTICES_MAIL_MODE,
+  TEST_MAIL_DOMAIN,
+} from "../../common/NoLattices.ts";
+import {
   EMAIL_DETAIL_PATHS,
   emailDetailMatches,
   MAILBOX_PUBLICATION_NOTICE_VERSION,
@@ -57,6 +62,10 @@ import {
 import type { DatabaseAdapter, MailboxRow } from "../db/index.ts";
 import { verifyDetailProof } from "../detail.ts";
 import {
+  experimentalHqcRegistrationEnabled,
+  mailboxIdentityPolicyError,
+} from "./experimental-identity.ts";
+import {
   readStalwartConfig,
   StalwartClient,
   StalwartCreateRejected,
@@ -75,19 +84,15 @@ const PQPOST_FREE_USERNAME_MIN = 9;
 const SHORT_ADDRESS_REASON =
   `Names shorter than ${PQPOST_FREE_USERNAME_MIN} characters are not available for registration yet.`;
 export const PRODUCTION_MAIL_DOMAIN = "pqpost.com";
-export const TEST_MAIL_DOMAIN = "test.pqpost.com";
-export const MAIL_MODE_HEADER = "x-ebp-mail-mode";
-export type MailMode = "production" | "test";
+export type MailMode = "production" | "test" | typeof NO_LATTICES_MAIL_MODE;
 
 /** Test addresses are a separate mode. A normal request stays on the server's primary domain. */
 export function mailModeFromRequest(req: Request): MailMode {
-  if (
-    (req.headers.get(MAIL_MODE_HEADER) ?? "").trim().toLowerCase() === "test"
-  ) {
-    return "test";
-  }
+  const mode = req.headers.get(MAIL_MODE_HEADER)?.trim().toLowerCase();
+  if (mode === "test" || mode === NO_LATTICES_MAIL_MODE) return mode;
   try {
-    if (new URL(req.url).searchParams.get("mode") === "test") return "test";
+    const queryMode = new URL(req.url).searchParams.get("mode");
+    if (queryMode === "test" || queryMode === NO_LATTICES_MAIL_MODE) return queryMode;
   } catch {
     // A malformed URL cannot select test mode.
   }
@@ -145,7 +150,11 @@ export function readMailSignupSettings(): MailSignupSettings {
  */
 export function mailSettingsForMode(mode: MailMode): MailSignupSettings {
   const settings = readMailSignupSettings();
-  if (mode !== "test" || settings.domain === TEST_MAIL_DOMAIN) return settings;
+  if (mode === "production") return settings;
+  if (mode === NO_LATTICES_MAIL_MODE && !experimentalHqcRegistrationEnabled()) {
+    return { ...settings, enabled: false, domain: TEST_MAIL_DOMAIN };
+  }
+  if (settings.domain === TEST_MAIL_DOMAIN) return settings;
   if (settings.domain !== PRODUCTION_MAIL_DOMAIN || !settings.enabled) {
     return { ...settings, enabled: false, domain: TEST_MAIL_DOMAIN };
   }
@@ -214,14 +223,14 @@ function disabled(): Response {
 }
 
 export function handleMailSignupConfig(req?: Request): Response {
-  const settings = mailSettingsForMode(
-    req ? mailModeFromRequest(req) : "production",
-  );
+  const mode = req ? mailModeFromRequest(req) : "production";
+  const settings = mailSettingsForMode(mode);
   const enabled = settings.enabled && getStalwartClient() !== null;
   if (!enabled) return json({ enabled: false });
   return json({
     enabled: true,
     domain: settings.domain,
+    ...(mode === NO_LATTICES_MAIL_MODE && { noLattices: true }),
     publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
     mailboxTermsVersion: requiredMailboxTermsVersion(settings.domain),
     ...connectionInfo(settings),
@@ -317,7 +326,8 @@ export async function handleMailSignup(
   req: Request,
   db: DatabaseAdapter,
 ): Promise<Response> {
-  const settings = mailSettingsForMode(mailModeFromRequest(req));
+  const mode = mailModeFromRequest(req);
+  const settings = mailSettingsForMode(mode);
   const stalwart = getStalwartClient();
   if (!settings.enabled || !stalwart) return disabled();
 
@@ -405,6 +415,8 @@ export async function handleMailSignup(
       400,
     );
   }
+  const policyError = mailboxIdentityPolicyError(identity, settings.domain, mode === NO_LATTICES_MAIL_MODE);
+  if (policyError) return json({ error: policyError }, 400);
   if (await isIdentityRevoked(db, fingerprint)) {
     return json({ error: "identity is revoked" }, 400);
   }

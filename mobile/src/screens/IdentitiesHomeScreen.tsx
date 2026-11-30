@@ -26,6 +26,7 @@ import {
 } from '../services/storage';
 import type {StoredIdentityMeta} from '../types';
 import {getMailTestMode, getServerUrl} from '../services/settings';
+import {isExperimentalHqcEnabled} from '../../../core/Hqc';
 import {reconcilePendingSignups} from '../services/mail/reconcileSignup';
 import {PROTOCOL_VERSION} from '../../../core/version';
 import Screen from '../components/Screen';
@@ -66,7 +67,7 @@ export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
     setIdentities(list);
     setCurrentIdentityValue(current);
     setServerUrl(server);
-    const testingEnabled = await getMailTestMode();
+    const testingEnabled = isExperimentalHqcEnabled() || await getMailTestMode();
     const saved = await reconcilePendingSignups(server, testingEnabled, list);
     if (generation !== refreshGeneration.current) return;
     setSignupAction(saved.some(item => item.action === 'resume') ? 'resume'

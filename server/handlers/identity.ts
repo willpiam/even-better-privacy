@@ -3,6 +3,7 @@ import { SphincsSigningKey } from "../../core/Sphincs.ts";
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { externalIdentityFromEmbeddedRecord } from "../../core/EmbeddedIdentity.ts";
 import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
+import { isNoLatticesIdentity, NO_LATTICES_IDENTITY_REQUIRED } from "../../common/NoLattices.ts";
 import {
   buildMessageHashEnvelopeFromHash,
   sha256Hex,
@@ -33,6 +34,7 @@ import {
 import { verifyDetailProof } from "../detail.ts";
 import { buildState } from "../state.ts";
 import type { DetailPayload } from "../types.ts";
+import { experimentalHqcRegistrationEnabled } from "./experimental-identity.ts";
 import {
   issueAndSendVerificationEmail,
   parseVerificationMailbox,
@@ -46,7 +48,6 @@ function invalidIdentitySubmission(): Response {
 export async function handlePostIdentity(
   req: Request,
   db: DatabaseAdapter,
-  experimentalHqc = false,
 ): Promise<Response> {
   const bodyResult = await readJsonBody<Record<string, unknown>>(req);
   if (!bodyResult.ok) {
@@ -63,10 +64,6 @@ export async function handlePostIdentity(
   if (!isEncryptionKeyType(encryptionKeyType)) {
     return invalidIdentitySubmission();
   }
-  if (encryptionKeyType === "hqc" && !experimentalHqc) {
-    return json({ error: "Experimental HQC is disabled on this server" }, 400);
-  }
-
   const signingKeyCheck = validateStringLength(
     payload.signingKey,
     "signingKey",
@@ -178,6 +175,15 @@ export async function handlePostIdentity(
       return invalidIdentitySubmission();
     }
     return json({ fingerprint });
+  }
+
+  if (encryptionKeyType === "hqc") {
+    if (!experimentalHqcRegistrationEnabled()) {
+      return json({ error: "Experimental HQC is disabled on this server." }, 400);
+    }
+    if (!isNoLatticesIdentity({ signingKeyType, encryptionKeyType, encryptionKeyDetails, fingerprint })) {
+      return json({ error: NO_LATTICES_IDENTITY_REQUIRED }, 400);
+    }
   }
 
   const targetState = buildState({

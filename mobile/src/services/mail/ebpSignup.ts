@@ -1,5 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {EMAIL_DETAIL_PATHS, emailDetailMatches, isEmailClaimVerified, publishedMailboxDetail, type EmailPublication} from '../../../../common/EmailDetails';
+import {
+  isNoLatticesIdentity,
+  MAIL_MODE_HEADER,
+  NO_LATTICES_IDENTITY_REQUIRED,
+  NO_LATTICES_MAIL_MODE,
+  TEST_MAIL_DOMAIN,
+} from '../../../../common/NoLattices';
+import {isExperimentalHqcEnabled} from '../../../../core/Hqc';
 import {completeMailboxSignup} from './pendingSignup';
 import {
   Identity,
@@ -33,7 +41,6 @@ import {
   buildMailDeleteRequest,
   buildMailPasswordResetRequest,
   buildSignupRequest,
-  MAIL_TEST_MODE_HEADER,
   isManagedMailAddress,
   mailboxDeleteConfirmed,
   parseSignupConfig,
@@ -64,20 +71,22 @@ async function readError(res: Response): Promise<string> {
   return body.error ?? `HTTP ${res.status}`;
 }
 
-function testModeInit(testMode: boolean, init: RequestInit = {}): RequestInit {
+type TestSignupMode = boolean | typeof NO_LATTICES_MAIL_MODE;
+
+function mailModeInit(testMode: TestSignupMode, init: RequestInit = {}): RequestInit {
   if (!testMode) return init;
   const headers = new Headers(init.headers);
-  headers.set(MAIL_TEST_MODE_HEADER, 'test');
+  headers.set(MAIL_MODE_HEADER, testMode === true ? 'test' : testMode);
   return {...init, headers};
 }
 
 export async function fetchEbpSignupConfig(
   server: string,
-  testMode = false,
+  testMode: TestSignupMode = false,
 ): Promise<EbpSignupConfig> {
   const res = await fetch(
     apiUrl(server, '/api/v1/mail/signup/config'),
-    testModeInit(testMode),
+    mailModeInit(testMode),
   );
   if (res.status === 404) {
     return {enabled: false};
@@ -85,13 +94,18 @@ export async function fetchEbpSignupConfig(
   if (!res.ok) {
     throw new Error(`Mail sign-up config failed: ${await readError(res)}`);
   }
-  return parseSignupConfig(await res.json());
+  const config = parseSignupConfig(await res.json());
+  if (testMode === NO_LATTICES_MAIL_MODE &&
+    (!config.enabled || config.domain !== TEST_MAIL_DOMAIN || !config.noLattices)) {
+    return {enabled: false};
+  }
+  return config;
 }
 
 export async function checkEbpUsername(
   server: string,
   raw: string,
-  testMode = false,
+  testMode: TestSignupMode = false,
 ): Promise<UsernameAvailability> {
   const check = validateMailUsername(raw);
   if (!check.ok) {
@@ -102,7 +116,7 @@ export async function checkEbpUsername(
       server,
       `/api/v1/mail/username-available?u=${encodeURIComponent(check.username)}`,
     ),
-    testModeInit(testMode),
+    mailModeInit(testMode),
   );
   if (!res.ok) {
     throw new Error(`Username check failed: ${await readError(res)}`);
@@ -112,10 +126,11 @@ export async function checkEbpUsername(
 
 export async function fetchTestPaymentAssets(
   server: string,
+  mode: true | typeof NO_LATTICES_MAIL_MODE = true,
 ): Promise<PaymentAsset[]> {
   const res = await fetch(
     apiUrl(server, '/api/v1/mail/payment/config'),
-    testModeInit(true),
+    mailModeInit(mode),
   );
   if (!res.ok) {
     throw new Error(`Payment config failed: ${await readError(res)}`);
@@ -162,6 +177,10 @@ async function signedPaymentProof(
   detail: string,
 ): Promise<{fingerprint: string; proof: string}> {
   const {result} = await mutateIdentityForUse(identityName, password, identity => {
+    if (path === MAIL_PAYMENT_ORDER_PATH && isExperimentalHqcEnabled() &&
+      !isNoLatticesIdentity(identity.summary)) {
+      throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+    }
     identity.attachDetail(path, detail);
     const proof = identity.details.get(path)?.[1];
     if (!proof) throw new Error('Failed to sign payment authorization');
@@ -179,6 +198,10 @@ export async function createTestPaymentOrder(params: {
   server: string;
   emailPublication?: EmailPublication;
 }): Promise<{orderId: string; checkoutUrl: string}> {
+  const noLattices = isExperimentalHqcEnabled();
+  if (noLattices && params.domain !== TEST_MAIL_DOMAIN) {
+    throw new Error('Experimental addresses use test.pqpost.com.');
+  }
   const check = validateMailUsername(params.username);
   if (!check.ok) throw new Error(check.reason);
   const email = buildMailAddress(check.username, params.domain);
@@ -190,7 +213,7 @@ export async function createTestPaymentOrder(params: {
   );
   const res = await fetch(
     apiUrl(params.server, '/api/v1/mail/payment/order'),
-    testModeInit(true, {
+    mailModeInit(noLattices ? NO_LATTICES_MAIL_MODE : true, {
       method: 'POST',
       headers: {'content-type': 'application/json'},
       body: JSON.stringify({
@@ -231,7 +254,7 @@ export async function recoverTestPaymentOrder(params: {
   );
   const res = await fetch(
     apiUrl(params.server, '/api/v1/mail/payment/recover'),
-    testModeInit(params.domain === 'test.pqpost.com', {
+    mailModeInit(params.domain === TEST_MAIL_DOMAIN, {
       method: 'POST',
       headers: {'content-type': 'application/json'},
       body: JSON.stringify({
@@ -327,8 +350,12 @@ export async function signupEbpMailbox(params: {
   publicationNoticeVersion: string;
   acceptedMailboxTermsVersion?: string;
 }): Promise<EbpSignupResult & {accountId: string; mailPassword: string}> {
+  const noLattices = isExperimentalHqcEnabled();
   if (!params.config.enabled) {
     throw new Error('This key server does not offer EBP email sign-up');
+  }
+  if (noLattices && (params.config.domain !== TEST_MAIL_DOMAIN || !params.config.noLattices)) {
+    throw new Error('The key server must offer experimental addresses at test.pqpost.com.');
   }
   const check = validateMailUsername(params.username);
   if (!check.ok) {
@@ -347,6 +374,9 @@ export async function signupEbpMailbox(params: {
     params.identityName,
     undefined,
     async identity => {
+      if (noLattices && !isNoLatticesIdentity(identity.summary)) {
+        throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+      }
       if (params.emailPublication === 'opaque' && emailDetailMatches('email', identity.getDetail('email'), email)) {
         identity.details.delete('email');
       }
@@ -357,7 +387,7 @@ export async function signupEbpMailbox(params: {
       }
       const fingerprint = identity.toFingerprint();
 
-      const res = await fetch(apiUrl(params.server, '/api/v1/mail/signup'), testModeInit(params.testMode === true, {
+      const res = await fetch(apiUrl(params.server, '/api/v1/mail/signup'), mailModeInit(noLattices ? NO_LATTICES_MAIL_MODE : params.testMode === true, {
         method: 'POST',
         headers: {'content-type': 'application/json'},
         body: buildSignupRequest({
@@ -373,11 +403,15 @@ export async function signupEbpMailbox(params: {
       if (!res.ok) {
         throw new EbpMailApiError(res.status, await readError(res));
       }
-      return parseSignupResponse(await res.json(), {
+      const result = parseSignupResponse(await res.json(), {
         email,
         fingerprint,
         config: params.config,
       });
+      if (noLattices && (result.email !== email || result.fingerprint !== fingerprint)) {
+        throw new Error('The key server returned an unexpected experimental mailbox.');
+      }
+      return result;
     },
   );
 

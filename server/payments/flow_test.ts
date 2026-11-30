@@ -8,6 +8,7 @@ import {
 import { DilithiumSigningKey } from "../../core/Dilithium.ts";
 import { computeIdentityFingerprint } from "../crypto.ts";
 import { createSignedProof } from "../tests/helpers.ts";
+import { MAIL_MODE_HEADER, NO_LATTICES_MAIL_MODE } from "../../common/NoLattices.ts";
 import {
   buildMailPaymentOrderDetail,
   MAIL_PAYMENT_CANCEL_PATH,
@@ -41,6 +42,7 @@ Deno.test({
     const token = `0x${"4".repeat(40)}`;
     const env: Record<string, string> = {
       MAIL_SIGNUP_ENABLED: "true",
+      EBP_ENABLE_HQC: "true",
       MAIL_DOMAIN: "test.pqpost.com",
       MAIL_HOST: "mail.pqpost.com",
       MAIL_E2E_SECRET: "test-only-e2e-secret",
@@ -108,12 +110,13 @@ Deno.test({
         ),
         timestamp: Date.now(),
       }).proof;
-      const post = (body: unknown, authorized = false) =>
+      const post = (body: unknown, authorized = false, headers: HeadersInit = {}) =>
         new Request("http://localhost/", {
           method: "POST",
           headers: {
             "content-type": "application/json",
             ...(authorized ? { "x-ebp-e2e-secret": env.MAIL_E2E_SECRET } : {}),
+            ...headers,
           },
           body: JSON.stringify(body),
         });
@@ -138,6 +141,13 @@ Deno.test({
         (await handlePaymentCreate(post(testRequest), db)).status,
         400,
       );
+      const wrongIdentity = await handlePaymentCreate(
+        post(testRequest, true, { [MAIL_MODE_HEADER]: NO_LATTICES_MAIL_MODE }),
+        db,
+      );
+      assertEquals(wrongIdentity.status, 400);
+      assert((await wrongIdentity.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+      assertEquals(await db.query("SELECT order_id FROM mail_payment_orders"), []);
       const testOrder = await handlePaymentCreate(post(testRequest, true), db);
       assertEquals(testOrder.status, 200);
       const unpaidTestSignup = await handleMailSignup(

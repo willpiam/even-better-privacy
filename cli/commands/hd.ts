@@ -2,6 +2,8 @@ import {identityIsPublished} from "../../common/Discovery.ts";
 import {normalizeServerUrl} from "../../common/ServerPolicy.ts";
 import { parseArgs } from "@std/cli/parse-args";
 import { Identity } from "../../core/Identity.ts";
+import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
+import { NO_LATTICES_IDENTITY_REQUIRED, NO_LATTICES_PROFILE } from "../../common/NoLattices.ts";
 import { FILE_FORMAT_VERSIONS } from "../../core/version.ts";
 import {
   generateMnemonic,
@@ -32,8 +34,8 @@ function usage(): never {
   ebp hd generate-mnemonic [--strength 128|160|192|224|256]
   ebp hd verify-mnemonic [--mnemonic <words>]
   ebp hd derive --path <path> [--mnemonic <words>] [--passphrase <phrase>] --out <name>
-  ebp hd new-identity <name> --account <n> [--profile dilithium|sphincs|dilithium-hqc|sphincs-hqc] [--change external|internal] [--index <n>] [--mnemonic <words>]
-  ebp hd discover [--account <n>] [--profile dilithium|sphincs|dilithium-hqc|sphincs-hqc] [--gap-limit <n>] [--server <url>] [--mnemonic <words>]`);
+  ebp hd new-identity <name> --account <n> [--profile dilithium|sphincs|sphincs-hqc] [--change external|internal] [--index <n>] [--mnemonic <words>]
+  ebp hd discover [--account <n>] [--profile dilithium|sphincs|sphincs-hqc] [--gap-limit <n>] [--server <url>] [--mnemonic <words>]`);
   Deno.exit(1);
 }
 
@@ -63,11 +65,19 @@ function numberArg(
 }
 
 function profileArg(args: ReturnType<typeof parseArgs>): HdProfile {
-  const profile = stringArg(args, "profile") ?? "dilithium";
+  const profile = stringArg(args, "profile") ??
+    (isExperimentalHqcEnabled() ? NO_LATTICES_PROFILE : "dilithium");
   if (!isHdProfile(profile)) {
-    throw new Error("--profile must be dilithium, sphincs, dilithium-hqc, or sphincs-hqc");
+    throw new Error("--profile must be dilithium, sphincs, or sphincs-hqc");
   }
+  requireCreationProfile(profile);
   return profile;
+}
+
+function requireCreationProfile(profile: HdProfile): void {
+  if (isExperimentalHqcEnabled() && profile !== NO_LATTICES_PROFILE) {
+    throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+  }
 }
 
 function changeArg(args: ReturnType<typeof parseArgs>): HdChange {
@@ -283,6 +293,7 @@ export async function cmdHd(
         if (!path || !out) usage();
         const parsed = parseHdPath(path);
         if (!parsed.segments[1].hardened || parsed.segments[3].hardened || parsed.segments[4].hardened) throw new Error("Unsupported HD path hardening; use hardened purpose/profile/account and unhardened change/index");
+        requireCreationProfile(parsed.profile!);
         const mnemonic = await readMnemonic(args);
         const seed = mnemonicToSeed(
           mnemonic,

@@ -1,4 +1,5 @@
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
+import { NO_LATTICES_MAIL_MODE, TEST_MAIL_DOMAIN } from "../../common/NoLattices.ts";
 import {
   buildMailPaymentOrderDetail,
   isE2eMailUsername,
@@ -27,8 +28,8 @@ import {
   mailSettingsForMode,
   paymentPrefixForDomain,
   paymentConfigForSettings,
-  TEST_MAIL_DOMAIN,
 } from "./mail-signup.ts";
+import { mailboxIdentityPolicyError } from "./experimental-identity.ts";
 import {
   cancelUnpaidPaymentOrder,
   confirmPaymentOrder,
@@ -98,7 +99,7 @@ async function paymentQuote(
 export function handlePaymentConfig(req?: Request): Response {
   const mail = mailSettingsForMode(req ? mailModeFromRequest(req) : "production");
   const config = paymentConfigForSettings(mail);
-  if (!isMailSignupReady() || !config) {
+  if (!mail.enabled || !isMailSignupReady() || !config) {
     return json({ enabled: false });
   }
   return json({
@@ -112,9 +113,10 @@ export async function handlePaymentCreate(
   req: Request,
   db: DatabaseAdapter,
 ): Promise<Response> {
-  const mail = mailSettingsForMode(mailModeFromRequest(req));
+  const mode = mailModeFromRequest(req);
+  const mail = mailSettingsForMode(mode);
   const config = paymentConfigForSettings(mail);
-  if (!isMailSignupReady() || !config) {
+  if (!mail.enabled || !isMailSignupReady() || !config) {
     return json({ error: "paid signup is not enabled" }, 503);
   }
   if (mail.domain !== TEST_MAIL_DOMAIN) {
@@ -157,6 +159,8 @@ export async function handlePaymentCreate(
   ) {
     return json({ error: "identity cannot register a mailbox" }, 400);
   }
+  const policyError = mailboxIdentityPolicyError(identity, mail.domain, mode === NO_LATTICES_MAIL_MODE);
+  if (policyError) return json({ error: policyError }, 400);
   const hasConflictingEmail = async (database: DatabaseAdapter) =>
     (await getDetailRecord(database, fingerprint, "email"))?.revoked_at === null ||
     (emailPublication === "opaque" &&

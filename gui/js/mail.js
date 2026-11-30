@@ -143,8 +143,11 @@ function syncManagedMailboxActions() {
 async function refreshManagedMailboxActions() {
   try {
     const server = state.server || "";
-    const query = server ? `?server=${encodeURIComponent(server)}` : "";
-    const config = await api(`/mail/ebp-signup/config${query}`);
+    const query = new URLSearchParams({
+      mode: state.mailAccount?.fromEmail?.trim().toLowerCase().endsWith("@test.pqpost.com") ? "test" : "production",
+    });
+    if (server) query.set("server", server);
+    const config = await api(`/mail/ebp-signup/config?${query}`);
     managedMailDomain = config?.enabled && typeof config.domain === "string" ? config.domain : "";
   } catch {
     managedMailDomain = "";

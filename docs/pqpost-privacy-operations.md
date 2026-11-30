@@ -30,4 +30,34 @@ Mailbox deletion removes the active account, mailbox content, and any publicatio
 - Offer hosted mail broadly and apply specific market restrictions where laws or the ability to support the service warrant them. Review requirements before targeting a market, including standard-form contract language where Québec rules apply. [Québec contract guidance](https://www.oqlf.gouv.qc.ca/francisation/entreprises/contrats-adhesion.html)
 - After approval, publish the exact version 1 text at `https://pqpost.com/mailbox-terms/v1`. Describe the version and timestamp recorded at signup in the privacy policy. Mailbox deletion removes the active terms acceptance record. Keep a copy of each terms version at its original URL.
 - Distribute client builds that support mailbox terms before setting `MAILBOX_TERMS_REQUIRED=true` on the key server. New hosted accounts must then confirm eligibility and agree to the current terms as well as the publication notice. Older builds will need an update to create mailboxes.
+
+## Experimental HQC mailboxes
+
+The key server stores the HQC wire variant with the published public keys and
+the exact hosted domain with each mailbox. Before retiring an implementation,
+set `EBP_ENABLE_HQC=false` to pause new experimental identity and mailbox
+registrations. Allow in-flight signups to finish before taking inventory.
+
+For the HQC-5 v5.1 rollout, use this read-only PostgreSQL query to identify the
+mailboxes to review.
+
+```sql
+SELECT m.username || '@' || m.domain AS email, m.identity_fingerprint, m.stalwart_id
+FROM mailboxes AS m
+JOIN identities AS i ON i.fingerprint = m.identity_fingerprint
+WHERE m.domain = 'test.pqpost.com'
+  AND i.encryption_key_type = 'hqc'
+  AND split_part(i.fingerprint, '1', 1) IN ('ebp_testsh', 'ebp_testdh')
+  AND (i.encryption_key_details::jsonb ->> 'variant') = 'hqc_5_v5_1';
+```
+
+Review incomplete provisioning in Stalwart and any test payment orders for
+the same identities and domain. For each reviewed hosted mailbox use
+`scripts/delete_hosted_mailbox.ts` with its full test address and identity
+fingerprint. The script deletes the Stalwart mailbox, retires the address, and
+records the deletion in the key server.
+
+Assign a distinct wire variant and HD derivation domain to a replacement HQC
+implementation before reopening experimental signup. Keep the test domain
+and test fingerprint prefix for experimental registrations.
 - Apply this rollout to new mailboxes. Existing sign-in, recovery, and deletion continue through their normal flows. Verify the aggregate number of existing mailboxes before any later rollout to existing users.

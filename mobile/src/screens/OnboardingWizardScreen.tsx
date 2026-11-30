@@ -9,6 +9,8 @@ import TextField from '../components/TextField';
 import AppButton from '../components/AppButton';
 import SegmentedControl from '../components/SegmentedControl';
 import {MAILBOX_PUBLICATION_NOTICE_VERSION, type EmailPublication} from '../../../common/EmailDetails';
+import {hasNoLatticesKeyTypes, NO_LATTICES_FINGERPRINT_PREFIX, NO_LATTICES_IDENTITY_REQUIRED, NO_LATTICES_MAIL_MODE, NO_LATTICES_PROFILE} from '../../../common/NoLattices';
+import {isExperimentalHqcEnabled} from '../../../core/Hqc';
 import Card from '../components/Card';
 import StatusBanner from '../components/StatusBanner';
 import {randomHex, validatePassword} from '../ebpCore';
@@ -70,6 +72,13 @@ function randomInt(max: number): number {
   return parseInt(randomHex(4), 16) % max;
 }
 
+async function isExperimentalIdentityNamed(name: string): Promise<boolean> {
+  const identity = (await listIdentities()).find(item => item.name === name);
+  return !!identity && !identity.revoked &&
+    hasNoLatticesKeyTypes(identity.signingKeyType, identity.encryptionKeyType) &&
+    identity.fingerprint.startsWith(NO_LATTICES_FINGERPRINT_PREFIX);
+}
+
 export default function OnboardingWizardScreen(): JSX.Element {
   // Registered in both the Identities and Mail stacks.
   const navigation = useNavigation<any>();
@@ -86,6 +95,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
   const publicationNoticeVersion = useRef<string | undefined>(undefined);
   const [acceptedMailboxTermsVersion, setAcceptedMailboxTermsVersion] = useState<string>();
   const [testMailEnabled, setTestMailEnabled] = useState(false);
+  const [noLattices, setNoLattices] = useState(isExperimentalHqcEnabled);
   const [testMode, setTestMode] = useState(false);
   const [configLoading, setConfigLoading] = useState(true);
   const [paid, setPaid] = useState(false);
@@ -132,16 +142,21 @@ export default function OnboardingWizardScreen(): JSX.Element {
   } | null>(null);
   const [showConnection, setShowConnection] = useState(false);
   const checkSeq = useRef(0);
+  const chooseDomainEnabled = testMailEnabled && !noLattices;
+  const signupMode = noLattices ? NO_LATTICES_MAIL_MODE : testMode;
 
   useEffect(() => {
-    void getCurrentIdentity().then(name => setCurrentIdentityName(name));
-  }, []);
+    void getCurrentIdentity().then(async name => {
+      setCurrentIdentityName(name && (!noLattices || await isExperimentalIdentityNamed(name)) ? name : null);
+    }).catch(() => setCurrentIdentityName(null));
+  }, [noLattices]);
 
   useFocusEffect(useCallback(() => {
+    setNoLattices(isExperimentalHqcEnabled());
     const reload = () => {
       if (!server) return;
       const generation = ++refreshGeneration.current;
-      reconcilePendingSignups(server, testMailEnabled).then(saved => {
+      reconcilePendingSignups(server, testMailEnabled || noLattices).then(saved => {
         if (generation === refreshGeneration.current) setPending(saved);
       }).catch(() => {});
     };
@@ -153,23 +168,30 @@ export default function OnboardingWizardScreen(): JSX.Element {
       ++refreshGeneration.current;
       subscription.remove();
     };
-  }, [server, testMailEnabled]));
+  }, [server, testMailEnabled, noLattices]));
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      setConfigLoading(true);
+      setConfigError('');
       try {
         const url = await getServerUrl();
         const testingEnabled = await getMailTestMode();
         if (cancelled) return;
         setServer(url);
         setTestMailEnabled(testingEnabled);
-        const cfg = await fetchEbpSignupConfig(url);
+        setTestMode(noLattices);
+        const cfg = noLattices
+          ? await fetchEbpSignupConfig(url, NO_LATTICES_MAIL_MODE)
+          : await fetchEbpSignupConfig(url);
         if (cancelled) return;
         setConfig(cfg);
         if (!cfg.enabled) {
           setConfigError(
-            "This key server doesn't offer EBP email addresses yet. You can still create keys and add an existing mailbox manually.",
+            noLattices
+              ? 'This key server does not offer experimental addresses at test.pqpost.com.'
+              : "This key server doesn't offer EBP email addresses yet. You can still create keys and add an existing mailbox manually.",
           );
         }
       } catch (error) {
@@ -185,7 +207,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [noLattices]);
 
   const domain = config?.enabled ? config.domain : '';
   const mailboxTerms = config?.enabled ? config.mailboxTerms : undefined;
@@ -245,10 +267,10 @@ export default function OnboardingWizardScreen(): JSX.Element {
       setTimeout(async () => {
         if (seq !== checkSeq.current) return;
         try {
-          const res = await checkEbpUsername(server, local.username, testMode);
+          const res = await checkEbpUsername(server, local.username, signupMode);
           if (seq !== checkSeq.current) return;
           const paymentAssets = !res.available && res.purchasable && testMode
-            ? await fetchTestPaymentAssets(server)
+            ? await fetchTestPaymentAssets(server, noLattices ? NO_LATTICES_MAIL_MODE : undefined)
             : [];
           if (seq !== checkSeq.current) return;
           const choice = mobileAddressChoice({
@@ -274,7 +296,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
         }
       }, 350);
     },
-    [server, domain, testMode],
+    [server, domain, testMode, signupMode, noLattices],
   );
 
   const normalizedUsername = username.trim().toLowerCase();
@@ -333,7 +355,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
     let current: TaskKey = 'keys';
     let keysPublished = published;
     try {
-      const latest = await fetchEbpSignupConfig(server, testMode);
+      const latest = await fetchEbpSignupConfig(server, signupMode);
       if (!latest.enabled || latest.domain !== domain) {
         throw new Error('The key server no longer offers this signup domain.');
       }
@@ -347,6 +369,9 @@ export default function OnboardingWizardScreen(): JSX.Element {
         }
       }
       let name = identityName;
+      if (noLattices && name && !await isExperimentalIdentityNamed(name)) {
+        throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+      }
       if (!name) {
         setTask('keys', 'running');
         const existing = (await listIdentities()).map(i => i.name);
@@ -357,7 +382,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
           name,
           mnemonic,
           password,
-          profile: 'dilithium',
+          profile: noLattices ? NO_LATTICES_PROFILE : 'dilithium',
         });
         await setCurrentIdentity(name);
         setIdentityName(name);
@@ -536,7 +561,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
     setPublished(false);
     setPassword('');
     setPasswordHint('');
-    setStep(wizardSteps(true, testMailEnabled)[1]);
+    setStep(wizardSteps(true, chooseDomainEnabled)[1]);
   };
 
   const forgetEntry = (signup: PendingSignup) => {
@@ -549,7 +574,12 @@ export default function OnboardingWizardScreen(): JSX.Element {
     setConfigLoading(true);
     setConfigError('');
     try {
-      const cfg = await fetchEbpSignupConfig(server, signup.testMode);
+      const experimentalSignup = noLattices && signup.action !== 'restore';
+      if (experimentalSignup && (signup.domain !== TEST_MAIL_DOMAIN ||
+        !await isExperimentalIdentityNamed(signup.identityName))) {
+        throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+      }
+      const cfg = await fetchEbpSignupConfig(server, experimentalSignup ? NO_LATTICES_MAIL_MODE : signup.testMode);
       if (!cfg.enabled || cfg.domain !== signup.domain) {
         throw new Error('This key server did not offer the saved signup domain.');
       }
@@ -680,7 +710,8 @@ export default function OnboardingWizardScreen(): JSX.Element {
   };
 
   const words = mnemonic.trim() ? mnemonic.trim().split(/\s+/) : [];
-  const canStart = !managingPurchase && !configLoading && !!server && (testMailEnabled || config?.enabled === true);
+  const canStart = !managingPurchase && !configLoading && !!server && (chooseDomainEnabled ||
+    (config?.enabled === true && (!noLattices || (domain === TEST_MAIL_DOMAIN && config.noLattices))));
   const addressTaken = isAddressTakenError(createError);
   const mailboxExists = isAlreadyHasMailboxError(createError, createStatus);
   const taskKeys: TaskKey[] = useExisting
@@ -742,7 +773,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
               setUsernameOk(false);
               setPaid(false);
               setEmailPublication(undefined);
-              setStep(wizardSteps(false, testMailEnabled)[1]);
+              setStep(wizardSteps(false, chooseDomainEnabled)[1]);
             }}
           />
           {currentIdentity ? (
@@ -763,7 +794,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
         </Card>
       ) : null}
 
-      {step === 'domain' && testMailEnabled ? (
+      {step === 'domain' && chooseDomainEnabled ? (
         <Card padded style={styles.stack}>
           <Text style={styles.title}>Choose your email domain</Text>
           <Text style={styles.hint}>
@@ -836,7 +867,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
             disabled={!usernameOk}
             onPress={onAddressNext}
           />
-          {testMailEnabled ? (
+          {chooseDomainEnabled ? (
             <AppButton
               title="Back"
               testID="onboarding-address-back"

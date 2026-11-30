@@ -1,6 +1,8 @@
 import { parseArgs } from "@std/cli/parse-args";
 import { Identity } from "../../core/Identity.ts";
 import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
+import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
+import { hasNoLatticesKeyTypes, NO_LATTICES_IDENTITY_REQUIRED } from "../../common/NoLattices.ts";
 import { writePrivateFileAtomic } from "../atomic-file.ts";
 import { FILE_FORMAT_VERSIONS, PROTOCOL_VERSION } from "../../core/version.ts";
 import { validatePassword } from "../../common/PasswordPolicy.ts";
@@ -23,8 +25,9 @@ export async function cmdGenerate(
 ): Promise<void> {
   const identityName = (args._[0] as string | undefined) ?? ctx.currentIdentity;
   const newFormatPath = `${ctx.identityDir}/${identityName}.identity.json`;
-  const signingType = (args["signing"] as string) ?? "dilithium";
-  const encryptionType = (args["encryption"] as string) ?? "kyber";
+  const noLattices = isExperimentalHqcEnabled();
+  const signingType = (args["signing"] as string) ?? (noLattices ? "sphincs" : "dilithium");
+  const encryptionType = (args["encryption"] as string) ?? (noLattices ? "hqc" : "kyber");
   const force = args["force"] ?? false;
   const generateRevocationCert = args["revocation-cert"] ?? false;
   const revocationOutput = args["revocation-output"] as string | undefined;
@@ -53,6 +56,10 @@ export async function cmdGenerate(
     console.error(
       `Invalid encryption key type: ${encryptionType}. Use 'kyber' or 'hqc'.`,
     );
+    Deno.exit(1);
+  }
+  if (noLattices && !hasNoLatticesKeyTypes(signingType, encryptionType)) {
+    console.error(NO_LATTICES_IDENTITY_REQUIRED);
     Deno.exit(1);
   }
 

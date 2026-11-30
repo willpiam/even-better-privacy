@@ -129,7 +129,7 @@ COMMANDS:
   identities            List available identities (marks current)
   use <name>            Switch to an existing identity
   details               Show fingerprint, key types, and attached details
-  settings hqc on|off   Enable or disable experimental HQC-5
+  settings no-lattices on|off   Use SPHINCS+ and HQC-5 for new test identities
 
   hd generate-mnemonic  Generate an ebp-hd-v1 mnemonic using BIP39 English words
     --strength <bits>   Entropy bits: 128, 160, 192, 224, or 256
@@ -141,7 +141,7 @@ COMMANDS:
     --revocation-output <file>  Save emergency certificate to file
   hd new-identity <name>  Derive the next account identity
     --account <n>       Account/persona number (default: 0)
-    --profile <type>    dilithium (default), sphincs, dilithium-hqc, or sphincs-hqc
+    --profile <type>    dilithium (default), sphincs, or sphincs-hqc (experimental)
     --change <type>     external (default) or internal
     --revocation-cert   Print an emergency revocation certificate
     --revocation-output <file>  Save emergency certificate to file
@@ -316,14 +316,14 @@ async function main(): Promise<void> {
   args._ = args._.slice(1); // Remove command from args
   if (command === "settings") {
     const [setting, value, ...rest] = args._;
-    if (setting !== "hqc" || (value !== "on" && value !== "off") || rest.length) {
-      console.error("Usage: ebp settings hqc on|off");
+    if ((setting !== "no-lattices" && setting !== "hqc") || (value !== "on" && value !== "off") || rest.length) {
+      console.error("Usage: ebp settings no-lattices on|off");
       Deno.exit(1);
     }
     const enabled = value === "on";
     await setExperimentalHqcEnabled(enabled);
     await updateState(ctx.identityDir, { experimentalHqc: enabled });
-    console.log(`Experimental HQC ${enabled ? "enabled" : "disabled"}.`);
+    console.log(`No lattices - experimental: ${enabled ? "on" : "off"}.`);
     return;
   }
   await setExperimentalHqcEnabled(ctx.experimentalHqc === true);

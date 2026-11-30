@@ -1,5 +1,7 @@
 import {normalizeServerUrl} from "../../../common/ServerPolicy.ts";
 import {identityIsPublished} from "../../../common/Discovery.ts";
+import {NO_LATTICES_IDENTITY_REQUIRED, NO_LATTICES_PROFILE} from '../../../common/NoLattices';
+import {isExperimentalHqcEnabled} from '../../../core/Hqc';
 import {
   Identity,
   generateMnemonic,
@@ -30,7 +32,7 @@ export async function createHdIdentity(params: {
   mnemonic: string;
   passphrase?: string;
   password: string;
-  profile: HdProfile;
+  profile?: HdProfile;
   account?: number;
   change?: HdChange;
   index?: number;
@@ -41,6 +43,11 @@ export async function createHdIdentity(params: {
   signingKeyType: string;
   encryptionKeyType: string;
 }> {
+  const noLattices = isExperimentalHqcEnabled();
+  const profile = params.profile ?? (noLattices ? NO_LATTICES_PROFILE : 'dilithium');
+  if (noLattices && profile !== NO_LATTICES_PROFILE) {
+    throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+  }
   if (!validateMnemonic(params.mnemonic)) {
     throw new Error('valid mnemonic is required');
   }
@@ -52,7 +59,7 @@ export async function createHdIdentity(params: {
 
   const seed = mnemonicToSeed(params.mnemonic, params.passphrase ?? '');
   const identity = Identity.fromAccount(seed, {
-    profile: params.profile,
+    profile,
     account: params.account ?? 0,
     change: params.change ?? 'external',
     index: params.index ?? 0,
@@ -88,6 +95,9 @@ export async function discoverHdIdentities(params: {
     publishedToServer: boolean;
   }>
 > {
+  if (isExperimentalHqcEnabled() && params.profile !== NO_LATTICES_PROFILE) {
+    throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+  }
   if (!validateMnemonic(params.mnemonic)) {
     throw new Error('valid mnemonic is required');
   }
