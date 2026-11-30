@@ -11,6 +11,7 @@ export const STATUS = {
   Forbidden: 403,
   NotFound: 404,
   Conflict: 409,
+  PreconditionFailed: 412,
   PayloadTooLarge: 413,
   TooManyRequests: 429,
   BadGateway: 502,

@@ -1,5 +1,6 @@
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
+import { MAILBOX_TERMS_VERSION } from "../../common/MailboxTerms.ts";
 import {
   EMAIL_DETAIL_PATHS,
   emailDetailMatches,
@@ -201,6 +202,13 @@ function connectionInfo(settings: MailSignupSettings) {
   };
 }
 
+function requiredMailboxTermsVersion(domain: string): string | undefined {
+  if (domain !== PRODUCTION_MAIL_DOMAIN && domain !== TEST_MAIL_DOMAIN) return;
+  if (Deno.env.get("MAILBOX_TERMS_REQUIRED")?.toLowerCase() === "true") {
+    return MAILBOX_TERMS_VERSION;
+  }
+}
+
 function disabled(): Response {
   return json({ error: "mail signup is not enabled on this server" }, 503);
 }
@@ -215,6 +223,7 @@ export function handleMailSignupConfig(req?: Request): Response {
     enabled: true,
     domain: settings.domain,
     publicationNoticeVersion: MAILBOX_PUBLICATION_NOTICE_VERSION,
+    mailboxTermsVersion: requiredMailboxTermsVersion(settings.domain),
     ...connectionInfo(settings),
   });
 }
@@ -317,6 +326,13 @@ export async function handleMailSignup(
     return json({ error: bodyResult.error }, bodyResult.status);
   }
   const payload = bodyResult.data;
+  const termsVersion = requiredMailboxTermsVersion(settings.domain);
+  if (termsVersion && (payload.acceptedMailboxTermsVersion !== termsVersion ||
+    payload.publicationNoticeVersion !== MAILBOX_PUBLICATION_NOTICE_VERSION)) {
+    return json({
+      error: "Review the current PQPost Mailbox Terms and publication notice before creating a mailbox. Update EBP if you do not see them.",
+    }, 412);
+  }
 
   const fingerprintCheck = validateStringLength(
     payload.fingerprint,
@@ -512,6 +528,13 @@ export async function handleMailSignup(
           `INSERT INTO mailbox_publication_consents (mailbox_id, notice_version, publication, accepted_at)
            SELECT id, ?, ?, ? FROM mailboxes WHERE identity_fingerprint = ?`,
           [noticeVersion, publication, now, fingerprint],
+        );
+      }
+      if (termsVersion) {
+        await db.query(
+          `INSERT INTO mailbox_terms_acceptances (mailbox_id, terms_version, accepted_at)
+           SELECT id, ?, ? FROM mailboxes WHERE identity_fingerprint = ?`,
+          [termsVersion, now, fingerprint],
         );
       }
       if (paidOrder && !await fulfillPaymentOrder(db, paidOrder.orderId)) {

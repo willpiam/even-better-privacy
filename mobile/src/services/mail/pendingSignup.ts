@@ -12,6 +12,7 @@ export type PendingSignup = {
   testMode: boolean;
   emailPublication?: EmailPublication;
   publicationNoticeVersion?: string;
+  acceptedMailboxTermsVersion?: string;
 };
 
 function storageKey(signup: PendingSignup): string {
@@ -27,6 +28,7 @@ export async function savePendingSignup(signup: PendingSignup): Promise<void> {
   const {server, domain, identityName, username, orderId, testMode, emailPublication, publicationNoticeVersion} = signup;
   await AsyncStorage.setItem(storageKey(signup), JSON.stringify({
     server, domain, identityName, username, orderId, testMode, emailPublication, publicationNoticeVersion,
+    acceptedMailboxTermsVersion: signup.acceptedMailboxTermsVersion,
   }));
   await AsyncStorage.removeItem(completedKey(signup));
 }

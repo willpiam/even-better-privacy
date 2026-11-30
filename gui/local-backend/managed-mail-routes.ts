@@ -405,6 +405,7 @@ export async function handleManagedMailRoutes(
       fromName?: unknown;
       emailPublication?: unknown;
       publicationNoticeVersion?: unknown;
+      acceptedMailboxTermsVersion?: unknown;
     }>(req);
     const home = typeof body.home === "string" ? body.home : undefined;
     const identityName = typeof body.identity === "string"
@@ -472,6 +473,7 @@ export async function handleManagedMailRoutes(
             detailProof: entry[1],
             emailPublication: publication,
             publicationNoticeVersion: body.publicationNoticeVersion,
+            acceptedMailboxTermsVersion: body.acceptedMailboxTermsVersion,
           }),
         });
         const signupResult = await res.json().catch(() => ({})) as Record<
@@ -483,7 +485,7 @@ export async function handleManagedMailRoutes(
             ? signupResult.error
             : `HTTP ${res.status}`;
           throw new HttpError(
-            res.status === 409 ? STATUS.Conflict : STATUS.BadGateway,
+            res.status === STATUS.Conflict || res.status === STATUS.PreconditionFailed ? res.status : STATUS.BadGateway,
             reason,
           );
         }

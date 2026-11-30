@@ -11,6 +11,7 @@ export function savePendingSignup(storage, signup) {
   const {server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion} = signup;
   storage.setItem(signupStorageKey(signup), JSON.stringify({
     server, domain, identityName, username, orderId, emailPublication, publicationNoticeVersion,
+    acceptedMailboxTermsVersion: signup.acceptedMailboxTermsVersion,
   }));
   storage.removeItem(COMPLETED_PREFIX + signupStorageKey(signup));
 }
