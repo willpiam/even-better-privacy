@@ -287,10 +287,10 @@ it.each(['dilithium', 'sphincs'])('uses the %s HQC profile and the test domain w
   await act(async () => field('onboarding-quiz-24').props.onChangeText('24. art'));
   await press('onboarding-create');
   expect(fetchEbpSignupConfig).toHaveBeenCalledWith(PRODUCTION_KEY_SERVER, NO_LATTICES_MAIL_MODE);
-  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({mnemonic, profile: `${signing}-hqc`}));
+  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({mnemonic, profile: `${signing}-hqc`, unlock: true}));
   expect(recoverTestPaymentOrder).not.toHaveBeenCalled();
   expect(createTestPaymentOrder).toHaveBeenCalledWith(expect.objectContaining({username: 'alice', domain: TEST_MAIL_DOMAIN}));
-  expect(unlockIdentity).toHaveBeenCalledTimes(1);
+  expect(unlockIdentity).not.toHaveBeenCalled();
   expect(signupEbpMailbox).toHaveBeenCalledWith(expect.objectContaining({config: experimentalConfig, testMode: true}));
 });
 

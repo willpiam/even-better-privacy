@@ -37,11 +37,13 @@ export async function createHdIdentity(params: {
   change?: HdChange;
   index?: number;
   overwrite?: boolean;
+  unlock?: boolean;
 }): Promise<{
   name: string;
   fingerprint: string;
   signingKeyType: string;
   encryptionKeyType: string;
+  identity: Identity;
 }> {
   const noLattices = isExperimentalHqcEnabled();
   const profile = params.profile ?? (noLattices ? NO_LATTICES_PROFILE : 'dilithium');
@@ -67,6 +69,7 @@ export async function createHdIdentity(params: {
     password: params.password,
     identity,
     overwrite: params.overwrite,
+    unlock: params.unlock,
   });
 
   return {
@@ -74,6 +77,7 @@ export async function createHdIdentity(params: {
     fingerprint: identity.toFingerprint(),
     signingKeyType: identity.signingKeyType,
     encryptionKeyType: identity.encryptionKeyType,
+    identity,
   };
 }
 

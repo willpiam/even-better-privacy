@@ -153,4 +153,27 @@ describe('mobile identity storage passwords and mutations', () => {
     );
     expect((await loadIdentityUnlocked('concurrent')).details.size).toBe(3);
   });
+
+  it('caches the unlock session when persistIdentity is called with unlock: true', async () => {
+    const {deriveIdentityKey} = require('../src/services/argon2');
+    jest.mocked(deriveIdentityKey).mockClear();
+    const identity = new Identity('dilithium', 'kyber');
+    const password = 'Fresh-Signup-Password-42!';
+    await persistIdentity({
+      name: 'fresh-unlocked',
+      password,
+      identity,
+      overwrite: true,
+      unlock: true,
+    });
+    expect(deriveIdentityKey).toHaveBeenCalledTimes(1);
+    expect(unlockMailWithIdentityPassword).toHaveBeenLastCalledWith(
+      'fresh-unlocked',
+      password,
+      expect.any(Function),
+    );
+    expect((await loadIdentityUnlocked('fresh-unlocked')).toFingerprint()).toBe(
+      identity.toFingerprint(),
+    );
+  });
 });

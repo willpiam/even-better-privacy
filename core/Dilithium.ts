@@ -4,6 +4,7 @@ import { base64ToBytes, bytesToBase64 } from "./Base64.ts";
 import { SigningKey } from "./Keys.ts";
 import * as dilithium from "@noble/post-quantum/ml-dsa";
 import { toHex } from "./Hex.ts";
+import { getNativePqBackend } from "./NativePq.ts";
 
 type DilithiumVariant = {
     keygen: (seed?: Uint8Array) => { publicKey: Uint8Array; secretKey: Uint8Array };
@@ -32,7 +33,10 @@ export class DilithiumSigningKey  extends SigningKey {
         if (typeof keygen !== 'function') {
             throw new Error(`Unsupported or invalid Dilithium variant: ${this.variant}`);
         }
-        this.key = (keygen as (seed?: Uint8Array) => { publicKey: Uint8Array; secretKey: Uint8Array })(options?.seed);
+        const nativeKeygen = getNativePqBackend()?.mlDsaKeygen;
+        this.key = nativeKeygen
+            ? nativeKeygen(this.variant, options?.seed)
+            : (keygen as (seed?: Uint8Array) => { publicKey: Uint8Array; secretKey: Uint8Array })(options?.seed);
     }
 
     toRawFingerprint(): Uint8Array {
@@ -86,7 +90,10 @@ export class DilithiumSigningKey  extends SigningKey {
         if (!variantImpl || typeof variantImpl.verify !== "function") {
             throw new Error(`Unsupported or invalid Dilithium variant: ${variant}`);
         }
-        return variantImpl.verify(encodedSignature, encodedMessage, encodedPublicKey);
+        const nativeVerify = getNativePqBackend()?.mlDsaVerify;
+        return nativeVerify
+            ? nativeVerify(variant, encodedSignature, encodedMessage, encodedPublicKey)
+            : variantImpl.verify(encodedSignature, encodedMessage, encodedPublicKey);
     }
 
     verify(message: string, signature: string): boolean {
@@ -99,7 +106,10 @@ export class DilithiumSigningKey  extends SigningKey {
         if (!variantImpl || typeof variantImpl.sign !== "function") {
             throw new Error(`Unsupported or invalid Dilithium variant: ${this.variant}`);
         }
-        const signature = variantImpl.sign(encodedMessage, this.key.secretKey);
+        const nativeSign = getNativePqBackend()?.mlDsaSign;
+        const signature = nativeSign
+            ? nativeSign(this.variant, encodedMessage, this.key.secretKey)
+            : variantImpl.sign(encodedMessage, this.key.secretKey);
         return bytesToBase64(signature);
     }
 

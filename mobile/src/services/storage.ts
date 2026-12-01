@@ -53,7 +53,8 @@ async function writeIdentityStorage(
   identity: Identity,
   password: string,
   name: string,
-): Promise<string> {
+  keepKey = false,
+): Promise<{storageData: string; key: Uint8Array; salt: Uint8Array}> {
   if (!password) throw new Error('Password is required');
   const salt = randomBytes(16);
   const key = await deriveIdentityKey(passwordBytes(password), salt);
@@ -61,9 +62,14 @@ async function writeIdentityStorage(
     const storageData = identity.toStorageFormatWithKey(key, salt);
     await disableBiometricUnlock(name);
     await writeFileAtomic(path, storageData);
-    return storageData;
-  } finally {
+    return {storageData, key, salt};
+  } catch (error) {
     key.fill(0);
+    throw error;
+  } finally {
+    if (!keepKey) {
+      key.fill(0);
+    }
   }
 }
 
@@ -145,23 +151,40 @@ export async function persistIdentity(params: {
   password: string;
   identity: Identity;
   overwrite?: boolean;
+  unlock?: boolean;
 }): Promise<StoredIdentityMeta> {
   const name = normalizeName(params.name);
+  const isCurrent = params.unlock ? captureUnlockGeneration(name) : null;
   await ensureBaseDir();
   const path = identityPath(name);
   const exists = await RNFS.exists(path);
   if (exists && !params.overwrite) {
     throw new Error('Identity already exists');
   }
-  const storageData = await writeIdentityStorage(
+  const {storageData, key, salt} = await writeIdentityStorage(
     path,
     params.identity,
     params.password,
     name,
+    params.unlock === true,
   );
   const publicData = Identity.readPublicData(storageData);
   if (!publicData) {
+    if (params.unlock) key.fill(0);
     throw new Error('Failed to read identity public data');
+  }
+  if (params.unlock && isCurrent) {
+    try {
+      await cacheUnlockedIdentity(name, key, salt, isCurrent);
+    } catch (error) {
+      key.fill(0);
+      throw error;
+    }
+    const {unlockMailWithIdentityPassword} = await import('./mail/accountStore');
+    await unlockMailWithIdentityPassword(name, params.password, isCurrent);
+    if (!isCurrent()) {
+      throw new Error('Identity unlock cancelled by lock');
+    }
   }
   await setCurrentIdentity(name);
   return publicDataToMeta(name, publicData);

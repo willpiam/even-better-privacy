@@ -4,6 +4,7 @@ import { sha256 } from "@noble/hashes/sha2";
 import { SigningKey } from "./Keys.ts";
 import { base64ToBytes, bytesToBase64 } from "./Base64.ts";
 import { toHex } from "./Hex.ts";
+import { getNativePqBackend } from "./NativePq.ts";
 
 type SphincsVariant = {
 	lengths: { seed: number; publicKey: number; secretKey: number };
@@ -31,7 +32,10 @@ export class SphincsSigningKey extends SigningKey {
         if (typeof keygen !== 'function') {
             throw new Error(`Unsupported or invalid SLH-DSA variant: ${this.variant}`);
         }
-        this.key = (keygen as (seed?: Uint8Array) => { publicKey: Uint8Array; secretKey: Uint8Array })(options?.seed);
+        const nativeKeygen = getNativePqBackend()?.slhDsaKeygen;
+        this.key = nativeKeygen
+            ? nativeKeygen(this.variant, options?.seed)
+            : (keygen as (seed?: Uint8Array) => { publicKey: Uint8Array; secretKey: Uint8Array })(options?.seed);
     }
 
     static verify(variant: string, message: string, signature: string, publicKey: string): boolean {
@@ -42,7 +46,10 @@ export class SphincsSigningKey extends SigningKey {
         if (!variantImpl || typeof variantImpl.verify !== "function") {
             throw new Error(`Unsupported or invalid SLH-DSA variant: ${variant}`);
         }
-        return variantImpl.verify(encodedSignature, encodedMessage, encodedPublicKey);
+        const nativeVerify = getNativePqBackend()?.slhDsaVerify;
+        return nativeVerify
+            ? nativeVerify(variant, encodedSignature, encodedMessage, encodedPublicKey)
+            : variantImpl.verify(encodedSignature, encodedMessage, encodedPublicKey);
     }
 
     verify(message: string, signature: string): boolean {
@@ -60,7 +67,10 @@ export class SphincsSigningKey extends SigningKey {
         const seed = secretKey.slice(0, lengths.seed);
         let rebuilt: ReturnType<SphincsVariant["keygen"]> | undefined;
         try {
-            rebuilt = implementation.keygen(seed);
+            const nativeKeygen = getNativePqBackend()?.slhDsaKeygen;
+            rebuilt = nativeKeygen
+                ? nativeKeygen(this.variant, seed)
+                : implementation.keygen(seed);
             const publicKeyOffset = lengths.secretKey - lengths.publicKey;
             return rebuilt.publicKey.every((byte, index) =>
                 byte === publicKey[index] && byte === secretKey[publicKeyOffset + index]
@@ -77,7 +87,10 @@ export class SphincsSigningKey extends SigningKey {
         if (!variantImpl || typeof variantImpl.sign !== "function") {
             throw new Error(`Unsupported or invalid SLH-DSA variant: ${this.variant}`);
         }
-        const signature = variantImpl.sign(encodedMessage, this.key.secretKey);
+        const nativeSign = getNativePqBackend()?.slhDsaSign;
+        const signature = nativeSign
+            ? nativeSign(this.variant, encodedMessage, this.key.secretKey)
+            : variantImpl.sign(encodedMessage, this.key.secretKey);
 		return bytesToBase64(signature);
     }
 

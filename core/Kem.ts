@@ -13,6 +13,7 @@ import {
   kemProfile,
 } from "./KemProfiles.ts";
 import { AsymmetricEncryptionKey, type EncryptionKeyOptions } from "./Keys.ts";
+import { getNativePqBackend } from "./NativePq.ts";
 import { parseStrictJson } from "./StrictJson.ts";
 
 const NONCE_LENGTH = 12;
@@ -34,6 +35,11 @@ export function generateKemKeys(
   seed?: Uint8Array,
 ): KemKeys {
   kemProfile(type, variant);
+  if (type === "kyber") {
+    const nativeKeygen = getNativePqBackend()?.mlKemKeygen;
+    if (nativeKeygen) return nativeKeygen(variant, seed);
+    return standardKem(type, variant).keygen(seed);
+  }
   if (type !== "hqc") {
     return standardKem(type, variant).keygen(seed);
   }
@@ -156,6 +162,13 @@ export class KemEncryptionKey extends AsymmetricEncryptionKey {
     let sharedSecret: Uint8Array;
     if (this.type === "hqc") {
       [kemCiphertext, sharedSecret] = requireExperimentalHqc().encap(publicKey);
+    } else if (this.type === "kyber" && getNativePqBackend()?.mlKemEncapsulate) {
+      const result = getNativePqBackend()!.mlKemEncapsulate!(
+        this.variant,
+        publicKey,
+      );
+      kemCiphertext = result.cipherText;
+      sharedSecret = result.sharedSecret;
     } else {
       const result = standardKem(this.type, this.variant).encapsulate(
         publicKey,
@@ -191,6 +204,12 @@ export class KemEncryptionKey extends AsymmetricEncryptionKey {
     const secretKey = this.keys.secretKey;
     const sharedSecret = this.type === "hqc"
       ? requireExperimentalHqc().decap(kemCiphertext, secretKey)
+      : this.type === "kyber" && getNativePqBackend()?.mlKemDecapsulate
+      ? getNativePqBackend()!.mlKemDecapsulate!(
+        this.variant,
+        kemCiphertext,
+        secretKey,
+      )
       : standardKem(this.type, this.variant).decapsulate(
         kemCiphertext,
         secretKey,

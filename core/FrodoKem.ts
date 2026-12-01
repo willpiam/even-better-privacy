@@ -5,6 +5,7 @@ import {
   FRODOKEM_SECRET_KEY_LENGTH,
   FRODOKEM_SEED_LENGTH,
 } from "./KemProfiles.ts";
+import { getNativePqBackend } from "./NativePq.ts";
 import * as backend from "./vendor/frodokem1344.generated.js";
 
 const ENCAPSULATION_RANDOMNESS_LENGTH = 96;
@@ -23,10 +24,14 @@ function clearMemory() {
 
 export const frodoKem1344Shake = {
   keygen(seed?: Uint8Array) {
-    const randomness = seed ?? randomBytes(FRODOKEM_SEED_LENGTH);
-    if (randomness.length !== FRODOKEM_SEED_LENGTH) {
+    if (seed && seed.length !== FRODOKEM_SEED_LENGTH) {
       throw new Error("Invalid FrodoKEM key generation seed length");
     }
+    const nativeKeygen = getNativePqBackend()?.frodoKem1344Keygen;
+    if (nativeKeygen) {
+      return nativeKeygen(seed);
+    }
+    const randomness = seed ?? randomBytes(FRODOKEM_SEED_LENGTH);
     try {
       memory.set(randomness, randomnessOffset);
       if (
@@ -52,10 +57,14 @@ export const frodoKem1344Shake = {
     if (publicKey.length !== FRODOKEM_PUBLIC_KEY_LENGTH) {
       throw new Error("Invalid FrodoKEM public key length");
     }
-    const randomness = seed ?? randomBytes(ENCAPSULATION_RANDOMNESS_LENGTH);
-    if (randomness.length !== ENCAPSULATION_RANDOMNESS_LENGTH) {
+    if (seed && seed.length !== ENCAPSULATION_RANDOMNESS_LENGTH) {
       throw new Error("Invalid FrodoKEM encapsulation randomness length");
     }
+    const nativeEncaps = getNativePqBackend()?.frodoKem1344Encapsulate;
+    if (nativeEncaps) {
+      return nativeEncaps(publicKey, seed);
+    }
+    const randomness = seed ?? randomBytes(ENCAPSULATION_RANDOMNESS_LENGTH);
     try {
       memory.set(publicKey, publicKeyOffset);
       memory.set(randomness, randomnessOffset);
@@ -88,6 +97,10 @@ export const frodoKem1344Shake = {
       secretKey.length !== FRODOKEM_SECRET_KEY_LENGTH
     ) {
       throw new Error("Invalid FrodoKEM ciphertext or secret key length");
+    }
+    const nativeDecaps = getNativePqBackend()?.frodoKem1344Decapsulate;
+    if (nativeDecaps) {
+      return nativeDecaps(ciphertext, secretKey);
     }
     try {
       memory.set(ciphertext, ciphertextOffset);

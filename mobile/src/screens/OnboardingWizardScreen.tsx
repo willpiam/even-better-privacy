@@ -398,6 +398,7 @@ export default function OnboardingWizardScreen(): JSX.Element {
         }
       }
       let name = identityName;
+      let createdIdentity: Awaited<ReturnType<typeof createHdIdentity>>['identity'] | undefined;
       const createdNow = !name;
       if (!name) {
         setTask('keys', 'running');
@@ -405,17 +406,18 @@ export default function OnboardingWizardScreen(): JSX.Element {
         name = chooseIdentityName(normalizedUsername, existing, () =>
           Date.now().toString(36),
         );
-        await createHdIdentity({
+        const created = await createHdIdentity({
           name,
           mnemonic,
           password,
           profile: hdProfileForKeyTypes(signingType, encryptionType),
+          unlock: true,
         });
-        await setCurrentIdentity(name);
+        createdIdentity = created?.identity;
         setIdentityName(name);
         setTask('keys', 'done');
       }
-      let authenticated = false;
+      let authenticated = createdNow;
       const unlockForSignup = async () => {
         if (authenticated) return;
         await unlockIdentity(name, password);
@@ -425,7 +427,11 @@ export default function OnboardingWizardScreen(): JSX.Element {
       if (!keysPublished) {
         setTask('publish', 'running');
         await unlockForSignup();
-        await publishIdentity({identityName: name, server});
+        await publishIdentity({
+          identityName: name,
+          server,
+          ...(createdIdentity ? {identity: createdIdentity} : {}),
+        });
         keysPublished = true;
         setPublished(true);
         setTask('publish', 'done');

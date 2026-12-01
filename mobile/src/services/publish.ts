@@ -3,6 +3,7 @@ import {
   buildIdentityStateFromExternal,
   computeStateHash,
   stableStringify,
+  type Identity,
 } from '../ebpCore';
 import {loadIdentityForUse} from './storage';
 
@@ -16,8 +17,11 @@ export async function publishIdentity(params: {
   identityName: string;
   password?: string;
   server: string;
+  identity?: Identity;
 }): Promise<string> {
-  const identity = await loadIdentityForUse(params.identityName, params.password);
+  const identity =
+    params.identity ??
+    (await loadIdentityForUse(params.identityName, params.password));
   const summary = identity.summary;
 
   const identityRes = await fetch(
