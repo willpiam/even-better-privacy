@@ -99,17 +99,22 @@ const button = (id: string) =>
   tree.root.findAllByType(AppButton).find(node => node.props.testID === id)!;
 const field = (id: string) =>
   tree.root.findAllByType(TextField).find(node => node.props.testID === id)!;
-const scheme = (id: string) => tree.root.findByProps({testID: `onboarding-${id}`, accessibilityRole: 'button'});
+const scheme = (id: string, role: 'button' | 'combobox' = 'button') =>
+  tree.root.findByProps({testID: `onboarding-${id}`, accessibilityRole: role});
 async function press(id: string) {
   expect(button(id).props.disabled).not.toBe(true);
   await act(async () => button(id).props.onPress());
+}
+async function toggleScheme(id: 'signing' | 'encryption') {
+  const trigger = scheme(id, 'combobox');
+  expect(trigger.props.disabled).toBe(false);
+  await act(async () => trigger.props.onPress());
 }
 async function mount(enabled = false, existing = true) {
   jest.mocked(getMailTestMode).mockResolvedValue(enabled);
   await act(async () => {
     tree = renderer.create(<OnboardingWizardScreen />);
   });
-  expect(scheme('encryption-hqc').props.disabled).toBe(!isExperimentalHqcEnabled());
   await press(existing ? 'onboarding-use-current' : 'onboarding-start');
 }
 async function enterUsername(name: string) {
@@ -168,6 +173,31 @@ beforeEach(async () => {
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
   jest.useRealTimers();
+});
+
+it('shows the selected schemes and opens one dropdown at a time', async () => {
+  await act(async () => {
+    tree = renderer.create(<OnboardingWizardScreen />);
+  });
+  expect(scheme('signing', 'combobox').props.accessibilityValue.text).toBe(
+    'ML-DSA (Dilithium)',
+  );
+  expect(scheme('encryption', 'combobox').props.accessibilityValue.text).toBe(
+    'ML-KEM-1024',
+  );
+  expect(has('onboarding-signing-sphincs')).toBe(false);
+  expect(has('onboarding-encryption-frodokem')).toBe(false);
+
+  await toggleScheme('signing');
+  expect(scheme('signing-dilithium').props.accessibilityState.selected).toBe(true);
+  await toggleScheme('encryption');
+  expect(has('onboarding-signing-dilithium')).toBe(false);
+  expect(scheme('encryption-hqc').props.disabled).toBe(true);
+  await act(async () => scheme('encryption-frodokem').props.onPress());
+  expect(scheme('encryption', 'combobox').props.accessibilityValue.text).toBe(
+    'FrodoKEM-1344-SHAKE',
+  );
+  expect(has('onboarding-encryption-frodokem')).toBe(false);
 });
 
 it.each([false, true])(
@@ -246,11 +276,11 @@ it.each(['dilithium', 'sphincs'])('uses the %s HQC profile and the test domain w
   jest.mocked(getMailTestMode).mockResolvedValue(signing === 'sphincs');
   await act(async () => { tree = renderer.create(<OnboardingWizardScreen />); });
   expect(has('onboarding-use-current')).toBe(true);
+  await toggleScheme('signing');
+  await act(async () => scheme(`signing-${signing}`).props.onPress());
+  await toggleScheme('encryption');
   expect(scheme('encryption-hqc').props.disabled).toBe(false);
-  await act(async () => {
-    scheme(`signing-${signing}`).props.onPress();
-    scheme('encryption-hqc').props.onPress();
-  });
+  await act(async () => scheme('encryption-hqc').props.onPress());
   await press('onboarding-start');
   expect(has('onboarding-domain-production')).toBe(false);
   expect(field('onboarding-username').props.label).toBe('Username (@test.pqpost.com)');
