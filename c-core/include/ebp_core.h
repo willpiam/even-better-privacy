@@ -95,12 +95,17 @@ int ebp_hd_format_path(int profile, uint32_t account, int change, uint32_t index
 int ebp_hd_provenance(const uint8_t *path, size_t path_len, uint8_t **json, size_t *json_len);
 int ebp_file_sign_message(const uint8_t *file_hash, size_t file_hash_len, const uint8_t *salt, size_t salt_len,
                           const uint8_t *context, size_t context_len, uint8_t **out, size_t *out_len);
-/* Profile indices are 0 (dilithium), 1 (sphincs), 2 (dilithium-hqc), and 3 (sphincs-hqc). */
+/* Profile indices are 0 (dilithium), 1 (sphincs), 2 (dilithium-hqc),
+ * 3 (sphincs-hqc), 4 (dilithium-frodokem), and 5 (sphincs-frodokem). */
 int ebp_hd_derive_path(const uint8_t *seed, size_t seed_len, const uint8_t *path, size_t path_len,
                        uint8_t node[64], int *profile);
-/* HQC profiles fill the first 32 bytes of kem_seed and zero the remaining bytes. */
+/* Legacy 64-byte buffer API for the ML-KEM and HQC profiles. */
 int ebp_hd_identity_seeds(const uint8_t node[64], int profile,
                           uint8_t *sign_seed, size_t sign_seed_len, uint8_t kem_seed[64]);
+/* Provide at least the selected profile's KEM seed length. Unused bytes are zeroed. */
+int ebp_hd_identity_seeds_ex(const uint8_t node[64], int profile,
+                             uint8_t *sign_seed, size_t sign_seed_len,
+                             uint8_t *kem_seed, size_t kem_seed_capacity);
 /* File envelopes operate on bytes; paths and file access remain with the caller. */
 int ebp_file_envelope_create(const uint8_t *file, size_t file_len, const uint8_t *name, size_t name_len,
                              const uint8_t *mime, size_t mime_len, uint8_t **json, size_t *json_len);
@@ -244,11 +249,16 @@ enum ebp_pq_algorithm {
     EBP_SLH_DSA_SHA2_256F = 12, EBP_SLH_DSA_SHAKE_128F = 13,
     EBP_SLH_DSA_SHAKE_128S = 14, EBP_SLH_DSA_SHAKE_192F = 15,
     EBP_SLH_DSA_SHAKE_192S = 16, EBP_SLH_DSA_SHAKE_256F = 17,
-    EBP_SLH_DSA_SHAKE_256S = 18, EBP_HQC_5_V5_1 = 19
+    EBP_SLH_DSA_SHAKE_256S = 18, EBP_HQC_5_V5_1 = 19,
+    EBP_FRODOKEM_1344_SHAKE = 20
 };
 #define EBP_HQC_5_PUBLIC_KEY_LENGTH 7237u
 #define EBP_HQC_5_CIPHERTEXT_LENGTH 14421u
 #define EBP_HQC_5_SEED_LENGTH 32u
+#define EBP_FRODOKEM_PUBLIC_KEY_LENGTH 21520u
+#define EBP_FRODOKEM_SECRET_KEY_LENGTH 43088u
+#define EBP_FRODOKEM_CIPHERTEXT_LENGTH 21696u
+#define EBP_FRODOKEM_SEED_LENGTH 112u
 void ebp_set_experimental_hqc_enabled(int enabled);
 void ebp_secure_free(void *p, size_t len);
 int ebp_pq_keygen(int algorithm, const uint8_t *seed, size_t seed_len,
@@ -265,7 +275,7 @@ int ebp_pq_decapsulate_variant(int algorithm, const uint8_t *private_key, size_t
                                const uint8_t *ciphertext, size_t ciphertext_len, uint8_t secret[32]);
 int ebp_pq_encapsulate(const uint8_t *public_key, size_t public_len,
                        uint8_t **ciphertext, size_t *ciphertext_len, uint8_t secret[32]);
-/* ML-KEM-1024 ciphertext || 12-byte nonce || AES-256-GCM ciphertext and tag. */
+/* KEM ciphertext || 12-byte nonce || AES-256-GCM ciphertext and tag. */
 int ebp_kem_encrypt_variant(int algorithm, const uint8_t *public_key, size_t public_len,
                             const uint8_t *plaintext, size_t plaintext_len, uint8_t **out, size_t *out_len);
 int ebp_kem_decrypt_variant(int algorithm, const uint8_t *private_key, size_t private_len,

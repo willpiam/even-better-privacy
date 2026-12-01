@@ -295,11 +295,12 @@ export function renderHqcSetting() {
   }
   const encryption = document.getElementById("gen-encryption");
   if (encryption) {
-    encryption.value = enabled ? "hqc" : "kyber";
+    const hqc = encryption.querySelector('option[value="hqc"]');
+    if (hqc) hqc.hidden = hqc.disabled = !enabled;
+    if (enabled) encryption.value = "hqc";
+    else if (encryption.value === "hqc" || !encryption.value) encryption.value = "kyber";
     encryption.disabled = enabled;
   }
-  const encryptionField = document.getElementById("gen-encryption-field");
-  if (encryptionField) encryptionField.hidden = !enabled;
   const profile = document.getElementById("hd-profile");
   for (const option of document.querySelectorAll("[data-hqc-profile]")) {
     option.hidden = option.disabled = !enabled;

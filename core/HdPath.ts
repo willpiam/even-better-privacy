@@ -4,7 +4,9 @@ export type HdProfile =
   | "dilithium"
   | "sphincs"
   | "dilithium-hqc"
-  | "sphincs-hqc";
+  | "sphincs-hqc"
+  | "dilithium-frodokem"
+  | "sphincs-frodokem";
 export type HdChange = "external" | "internal";
 
 export const EBP_HD_VERSION = "ebp-hd-v1";
@@ -31,6 +33,8 @@ const PROFILE_INDEX: Record<HdProfile, number> = {
   sphincs: 1,
   "dilithium-hqc": 2,
   "sphincs-hqc": 3,
+  "dilithium-frodokem": 4,
+  "sphincs-frodokem": 5,
 };
 
 const INDEX_PROFILE: Record<number, HdProfile> = {
@@ -38,6 +42,8 @@ const INDEX_PROFILE: Record<number, HdProfile> = {
   1: "sphincs",
   2: "dilithium-hqc",
   3: "sphincs-hqc",
+  4: "dilithium-frodokem",
+  5: "sphincs-frodokem",
 };
 
 export function isHdProfile(value: unknown): value is HdProfile {
@@ -45,15 +51,13 @@ export function isHdProfile(value: unknown): value is HdProfile {
 }
 
 export function hdSigningKeyType(profile: HdProfile): SigningKeyOptions {
-  return profile === "sphincs" || profile === "sphincs-hqc"
-    ? "sphincs"
-    : "dilithium";
+  return profile.startsWith("sphincs") ? "sphincs" : "dilithium";
 }
 
 export function hdEncryptionKeyType(profile: HdProfile): EncryptionKeyOptions {
-  return profile === "dilithium-hqc" || profile === "sphincs-hqc"
-    ? "hqc"
-    : "kyber";
+  if (profile.endsWith("-hqc")) return "hqc";
+  if (profile.endsWith("-frodokem")) return "frodokem";
+  return "kyber";
 }
 
 export function profileToIndex(profile: HdProfile): number {
@@ -134,8 +138,8 @@ export function parseHdPath(path: string): HdPath {
   if (!profile) {
     throw new Error("Invalid HD profile segment");
   }
-  if (hdEncryptionKeyType(profile) === "hqc" && !segments[1].hardened) {
-    throw new Error("HQC HD profile segment must be hardened");
+  if (hdEncryptionKeyType(profile) !== "kyber" && !segments[1].hardened) {
+    throw new Error("HD profile segment must be hardened");
   }
   const change = indexToChange(segments[3].index);
   return {

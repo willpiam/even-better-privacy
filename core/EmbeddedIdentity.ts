@@ -33,10 +33,12 @@ export function externalIdentityFromEmbeddedRecord(
   const signingKeyType = record.signingKeyType === "sphincs"
     ? "sphincs" as const
     : "dilithium" as const;
-  const encryptionKeyType = record.encryptionKeyType === "hqc"
-    ? "hqc"
+  const encryptionKeyType = isEncryptionKeyType(record.encryptionKeyType)
+    ? record.encryptionKeyType
     : "kyber";
-  if (encryptionKeyType === "hqc" && !record.encryptionKeyDetails) return null;
+  if (encryptionKeyType !== "kyber" && !record.encryptionKeyDetails) {
+    return null;
+  }
   const ext: ExternalIdentity = {
     fingerprint: typeof record.fingerprint === "string"
       ? record.fingerprint

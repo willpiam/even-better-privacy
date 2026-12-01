@@ -54,7 +54,7 @@ export async function cmdGenerate(
   }
   if (!isEncryptionKeyType(encryptionType)) {
     console.error(
-      `Invalid encryption key type: ${encryptionType}. Use 'kyber' or 'hqc'.`,
+      `Invalid encryption key type: ${encryptionType}. Use 'kyber', 'frodokem', or 'hqc'.`,
     );
     Deno.exit(1);
   }

@@ -12,7 +12,7 @@ import {
   hdSigningKeyType,
   parseHdPath,
 } from "./HdPath.ts";
-import { HQC_SEED_LENGTH } from "./KemProfiles.ts";
+import { FRODOKEM_SEED_LENGTH, HQC_SEED_LENGTH } from "./KemProfiles.ts";
 
 const encoder = new TextEncoder();
 const NODE_KEY_LENGTH = 32;
@@ -20,6 +20,12 @@ const NODE_CHAIN_CODE_LENGTH = 32;
 export const DILITHIUM_HD_SEED_LENGTH = 32;
 export const SPHINCS_HD_SEED_LENGTH = 96;
 export const KYBER_HD_SEED_LENGTH = 64;
+
+const KEM_SEEDS = {
+  kyber: { domain: "kyber", length: KYBER_HD_SEED_LENGTH },
+  hqc: { domain: "hqc-5-v5.1", length: HQC_SEED_LENGTH },
+  frodokem: { domain: "frodokem-1344-shake", length: FRODOKEM_SEED_LENGTH },
+};
 
 export type HdNode = {
   key: Uint8Array;
@@ -111,7 +117,7 @@ export function deriveIdentitySeeds(
   const signingLength = hdSigningKeyType(profile) === "dilithium"
     ? DILITHIUM_HD_SEED_LENGTH
     : SPHINCS_HD_SEED_LENGTH;
-  const hqc = hdEncryptionKeyType(profile) === "hqc";
+  const kem = KEM_SEEDS[hdEncryptionKeyType(profile)];
   return {
     profile,
     signingSeed: deriveMaterial(
@@ -123,10 +129,8 @@ export function deriveIdentitySeeds(
     encryptionSeed: deriveMaterial(
       node.key,
       node.chainCode,
-      hqc
-        ? `${EBP_HD_VERSION}:leaf:hqc-5-v5.1:kem-seed`
-        : `${EBP_HD_VERSION}:leaf:kyber:kem-seed`,
-      hqc ? HQC_SEED_LENGTH : KYBER_HD_SEED_LENGTH,
+      `${EBP_HD_VERSION}:leaf:${kem.domain}:kem-seed`,
+      kem.length,
     ),
   };
 }

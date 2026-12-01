@@ -240,14 +240,21 @@ SLH_DSA_SHAKE_192S = 16
 SLH_DSA_SHAKE_256F = 17
 SLH_DSA_SHAKE_256S = 18
 HQC_5_V5_1 = 19
+FRODOKEM_1344_SHAKE = 20
 
 _KEM_SIZES = {
     ML_KEM_512: (800, 768),
     ML_KEM_768: (1184, 1088),
     ML_KEM_1024: (1568, 1568),
     HQC_5_V5_1: (7237, 14421),
+    FRODOKEM_1344_SHAKE: (21520, 21696),
 }
-_HD_PROFILES = ("dilithium", "sphincs", "dilithium-hqc", "sphincs-hqc")
+_HD_PROFILES = (
+    "dilithium", "sphincs", "dilithium-hqc", "sphincs-hqc",
+    "dilithium-frodokem", "sphincs-frodokem",
+)
+_HD_KEMS = (ML_KEM_1024, HQC_5_V5_1, FRODOKEM_1344_SHAKE)
+_HD_KEM_SEED_LENGTHS = (64, 32, 112)
 _lib.ebp_set_experimental_hqc_enabled.argtypes = [ctypes.c_int]
 _lib.ebp_set_experimental_hqc_enabled.restype = None
 _lib.ebp_pq_keygen.argtypes = [ctypes.c_int, _P, ctypes.c_size_t, ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(_P), ctypes.POINTER(ctypes.c_size_t)]
@@ -341,8 +348,8 @@ _lib.ebp_hd_provenance.argtypes = [_P, ctypes.c_size_t, ctypes.POINTER(_P), ctyp
 _lib.ebp_hd_provenance.restype = ctypes.c_int
 _lib.ebp_hd_derive_path.argtypes = [_P, ctypes.c_size_t, _P, ctypes.c_size_t, _P, ctypes.POINTER(ctypes.c_int)]
 _lib.ebp_hd_derive_path.restype = ctypes.c_int
-_lib.ebp_hd_identity_seeds.argtypes = [_P, ctypes.c_int, _P, ctypes.c_size_t, _P]
-_lib.ebp_hd_identity_seeds.restype = ctypes.c_int
+_lib.ebp_hd_identity_seeds_ex.argtypes = [_P, ctypes.c_int, _P, ctypes.c_size_t, _P, ctypes.c_size_t]
+_lib.ebp_hd_identity_seeds_ex.restype = ctypes.c_int
 
 
 def parse_hd_path(path: str) -> dict:
@@ -400,14 +407,15 @@ def hd_identity_seeds(seed: bytes, profile: str, account: int = 0, change: str =
     path = format_hd_path(profile, account, change, index).encode("utf-8")
     profile_index = ctypes.c_int()
     seed_buf, node = _buffer(seed), (_U8 * 64)()
-    sign = (_U8 * (96 if _HD_PROFILES.index(profile) & 1 else 32))()
-    kem = (_U8 * 64)()
+    profile_number = _HD_PROFILES.index(profile)
+    sign = (_U8 * (96 if profile_number & 1 else 32))()
+    kem = (_U8 * _HD_KEM_SEED_LENGTHS[profile_number // 2])()
     try:
         if not _lib.ebp_hd_derive_path(seed_buf, len(seed), _buffer(path), len(path), node, ctypes.byref(profile_index)):
             raise RuntimeError("HD node derivation failed")
-        if not _lib.ebp_hd_identity_seeds(node, profile_index.value, sign, len(sign), kem):
+        if not _lib.ebp_hd_identity_seeds_ex(node, profile_index.value, sign, len(sign), kem, len(kem)):
             raise RuntimeError("HD seed derivation failed")
-        return bytes(sign), bytes(kem[:32] if profile_index.value >= 2 else kem)
+        return bytes(sign), bytes(kem)
     finally:
         for buf in (seed_buf, node, sign, kem):
             ctypes.memset(buf, 0, len(buf))
@@ -427,7 +435,7 @@ def identity_fingerprint(profile: str, signing_key: bytes, encryption_key: bytes
         raise ValueError("invalid signing profile")
     sign, enc = _buffer(signing_key), _buffer(encryption_key)
     profile_index = _HD_PROFILES.index(profile)
-    algorithm = HQC_5_V5_1 if profile_index >= 2 else ML_KEM_1024
+    algorithm = _HD_KEMS[profile_index // 2]
     result = ctypes.create_string_buffer(70)
     if not _lib.ebp_identity_fingerprint_variant(profile_index & 1, algorithm, sign, len(signing_key), enc, len(encryption_key), result):
         raise ValueError("invalid public keys")
@@ -441,7 +449,11 @@ def decode_fingerprint(fingerprint: str) -> tuple[str, bytes]:
     profile, root = ctypes.c_int(), (_U8 * 32)()
     if not _lib.ebp_fingerprint_decode(encoded, ctypes.byref(profile), root):
         raise ValueError("invalid fingerprint")
-    index = profile.value + (2 if fingerprint.startswith("ebp_test") else 0)
+    index = profile.value
+    if fingerprint.startswith("ebp_test"):
+        index += 2
+    elif fingerprint.startswith(("ebpdf1", "ebpsf1")):
+        index += 4
     return (_HD_PROFILES[index], bytes(root))
 
 
@@ -658,8 +670,10 @@ def wrap_content_key(content_key: bytes, fingerprint: str, public_key: bytes) ->
     algorithm = next((alg for alg, sizes in _KEM_SIZES.items() if sizes[0] == len(public_key)), None)
     if algorithm is None:
         raise ValueError("invalid recipient public key")
-    if algorithm == HQC_5_V5_1 and decode_fingerprint(fingerprint)[0] not in _HD_PROFILES[2:]:
+    if algorithm == HQC_5_V5_1 and decode_fingerprint(fingerprint)[0] not in _HD_PROFILES[2:4]:
         raise ValueError("HQC requires an ebp_test recipient fingerprint")
+    if algorithm == FRODOKEM_1344_SHAKE and decode_fingerprint(fingerprint)[0] not in _HD_PROFILES[4:]:
+        raise ValueError("FrodoKEM requires an ebpdf or ebpsf recipient fingerprint")
     kem_len = _KEM_SIZES[algorithm][1]
     pub, key = _buffer(public_key), _key(content_key)
     out, length = _P(), ctypes.c_size_t()
@@ -811,7 +825,7 @@ class Identity:
         self._handle = ctypes.c_void_p()
         profile_index = _HD_PROFILES.index(profile)
         signing_algorithm = SLH_DSA_SHA2_256S if profile_index & 1 else ML_DSA_87
-        kem_algorithm = HQC_5_V5_1 if profile_index >= 2 else ML_KEM_1024
+        kem_algorithm = _HD_KEMS[profile_index // 2]
         if not _lib.ebp_identity_create_variants(signing_algorithm, kem_algorithm, None, 0, None, 0, ctypes.byref(self._handle)):
             raise RuntimeError("identity creation failed")
 

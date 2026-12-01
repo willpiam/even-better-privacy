@@ -309,7 +309,7 @@ export async function handleIdentityRoutes(
     if (!isEncryptionKeyType(encryptionType)) {
       throw new HttpError(
         STATUS.BadRequest,
-        "invalid encryption type (kyber or hqc)",
+        "invalid encryption type (kyber, frodokem, or hqc)",
       );
     }
     if (noLattices && !hasNoLatticesKeyTypes(signingType, encryptionType)) {

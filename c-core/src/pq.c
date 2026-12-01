@@ -1,8 +1,10 @@
 #include "ebp_core.h"
+#include "api_frodo1344.h"
 #include "hqc-kem.h"
 #include "randombytes.h"
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -13,6 +15,11 @@ _Static_assert(EBP_HQC_5_PUBLIC_KEY_LENGTH == CRYPTO_PUBLICKEYBYTES, "HQC public
 _Static_assert(EBP_HQC_5_CIPHERTEXT_LENGTH == CRYPTO_CIPHERTEXTBYTES, "HQC ciphertext size");
 _Static_assert(EBP_HQC_5_SEED_LENGTH == CRYPTO_SECRETKEYBYTES, "HQC secret key size");
 _Static_assert(CRYPTO_BYTES == 32, "HQC shared secret size");
+_Static_assert(EBP_FRODOKEM_PUBLIC_KEY_LENGTH == FRODOKEM_PUBLICKEYBYTES, "FrodoKEM public key size");
+_Static_assert(EBP_FRODOKEM_SECRET_KEY_LENGTH == FRODOKEM_SECRETKEYBYTES, "FrodoKEM secret key size");
+_Static_assert(EBP_FRODOKEM_CIPHERTEXT_LENGTH == FRODOKEM_CIPHERTEXTBYTES, "FrodoKEM ciphertext size");
+_Static_assert(EBP_FRODOKEM_SEED_LENGTH == FRODOKEM_KEYGEN_RANDOMNESS, "FrodoKEM keygen entropy size");
+_Static_assert(FRODOKEM_BYTES == 32, "FrodoKEM shared secret size");
 
 static atomic_int experimental_hqc_enabled;
 
@@ -83,6 +90,20 @@ int ebp_pq_keygen(int alg, const uint8_t *seed, size_t seed_len,
         *pub = p; *pub_len = pn; *priv = s; *priv_len = sn;
         return 1;
     }
+    if (alg == EBP_FRODOKEM_1344_SHAKE) {
+        uint8_t randomness[FRODOKEM_KEYGEN_RANDOMNESS];
+        int generated;
+        if (seed_len != (seed ? sizeof(randomness) : 0)) return 0;
+        pn = FRODOKEM_PUBLICKEYBYTES; sn = FRODOKEM_SECRETKEYBYTES;
+        p = malloc(pn); s = malloc(sn);
+        if (!p || !s) goto done;
+        generated = (seed || randombytes(randomness, sizeof(randomness)) == 0) &&
+            ebp_frodo1344_keypair(p, s, seed ? seed : randomness) == 0;
+        OPENSSL_cleanse(randomness, sizeof(randomness));
+        if (!generated) goto done;
+        *pub = p; *pub_len = pn; *priv = s; *priv_len = sn;
+        return 1;
+    }
     if (!name || (!seed && seed_len) || (seed && seed_len != info->seed_len)) return 0;
     ctx = EVP_PKEY_CTX_new_from_name(NULL, name, NULL);
     if (!ctx || EVP_PKEY_keygen_init(ctx) <= 0) goto done;
@@ -115,6 +136,14 @@ int ebp_pq_public_from_private(int alg, const uint8_t *priv, size_t priv_len,
         OPENSSL_cleanse(tmp, sizeof(tmp));
         if (!ok) { free(buf); return 0; }
         *pub = buf; *pub_len = CRYPTO_PUBLICKEYBYTES;
+        return 1;
+    }
+    if (alg == EBP_FRODOKEM_1344_SHAKE) {
+        if (!priv || priv_len != FRODOKEM_SECRETKEYBYTES) return 0;
+        buf = malloc(FRODOKEM_PUBLICKEYBYTES);
+        if (!buf) return 0;
+        memcpy(buf, priv + FRODOKEM_BYTES, FRODOKEM_PUBLICKEYBYTES);
+        *pub = buf; *pub_len = FRODOKEM_PUBLICKEYBYTES;
         return 1;
     }
     key = import_key(alg, priv, priv_len, 1);
@@ -163,6 +192,19 @@ int ebp_pq_encapsulate_variant(int alg, const uint8_t *pub, size_t pub_len, uint
         *ct = out; *ct_len = CRYPTO_CIPHERTEXTBYTES;
         return 1;
     }
+    if (alg == EBP_FRODOKEM_1344_SHAKE) {
+        uint8_t randomness[FRODOKEM_ENCAP_RANDOMNESS];
+        int generated;
+        if (!pub || pub_len != FRODOKEM_PUBLICKEYBYTES) return 0;
+        out = malloc(FRODOKEM_CIPHERTEXTBYTES);
+        if (!out) return 0;
+        generated = randombytes(randomness, sizeof(randomness)) == 0 &&
+            ebp_frodo1344_encaps(out, secret, pub, randomness) == 0;
+        OPENSSL_cleanse(randomness, sizeof(randomness));
+        if (!generated) goto done;
+        *ct = out; *ct_len = FRODOKEM_CIPHERTEXTBYTES;
+        return 1;
+    }
     if (!algorithm_info(alg) || !algorithm_info(alg)->kem) return 0;
     key = import_key(alg, pub, pub_len, 0);
     if (!key) goto done;
@@ -184,6 +226,11 @@ int ebp_pq_decapsulate_variant(int alg, const uint8_t *priv, size_t priv_len, co
         return atomic_load(&experimental_hqc_enabled) && priv &&
             priv_len == CRYPTO_SECRETKEYBYTES && ct_len == CRYPTO_CIPHERTEXTBYTES &&
             hqc_kem_decaps(secret, priv, ct) == 0;
+    }
+    if (alg == EBP_FRODOKEM_1344_SHAKE) {
+        return priv && priv_len == FRODOKEM_SECRETKEYBYTES &&
+            ct_len == FRODOKEM_CIPHERTEXTBYTES &&
+            ebp_frodo1344_decaps(secret, ct, priv) == 0;
     }
     if (!algorithm_info(alg) || !algorithm_info(alg)->kem) return 0;
     key = import_key(alg, priv, priv_len, 1);

@@ -49,7 +49,9 @@ void ebp_identity_free(ebp_identity *id) {
 }
 int ebp_identity_is_private(const ebp_identity *id) { return id && id->sign_priv && id->kem_priv; }
 static const char *kem_type(int algorithm) {
-    return algorithm == EBP_HQC_5_V5_1 ? "hqc" : "kyber";
+    if (algorithm == EBP_HQC_5_V5_1) return "hqc";
+    if (algorithm == EBP_FRODOKEM_1344_SHAKE) return "frodokem";
+    return "kyber";
 }
 static int sign_alg(int sphincs) { return sphincs ? EBP_SLH_DSA_SHA2_256S : EBP_ML_DSA_87; }
 typedef struct { int algorithm; const char *name; size_t public_len; int sphincs; } identity_variant;
@@ -63,13 +65,14 @@ static const identity_variant *identity_variant_info(int algorithm) {
         {EBP_SLH_DSA_SHAKE_192F,"slh_dsa_shake_192f",48,1}, {EBP_SLH_DSA_SHAKE_192S,"slh_dsa_shake_192s",48,1},
         {EBP_SLH_DSA_SHAKE_256F,"slh_dsa_shake_256f",64,1}, {EBP_SLH_DSA_SHAKE_256S,"slh_dsa_shake_256s",64,1},
         {EBP_ML_KEM_512,"ml_kem512",800,-1}, {EBP_ML_KEM_768,"ml_kem768",1184,-1}, {EBP_ML_KEM_1024,"ml_kem1024",1568,-1},
-        {EBP_HQC_5_V5_1,"hqc_5_v5_1",EBP_HQC_5_PUBLIC_KEY_LENGTH,-1}
+        {EBP_HQC_5_V5_1,"hqc_5_v5_1",EBP_HQC_5_PUBLIC_KEY_LENGTH,-1},
+        {EBP_FRODOKEM_1344_SHAKE,"frodokem_1344_shake",EBP_FRODOKEM_PUBLIC_KEY_LENGTH,-1}
     };
     for (size_t i=0; i<sizeof(variants)/sizeof(variants[0]); i++) if (variants[i].algorithm==algorithm) return &variants[i];
     return NULL;
 }
 static const identity_variant *identity_variant_by_name(const char *name, int sphincs) {
-    for (int i=EBP_ML_DSA_87; i<=EBP_HQC_5_V5_1; i++) {
+    for (int i=EBP_ML_DSA_87; i<=EBP_FRODOKEM_1344_SHAKE; i++) {
         const identity_variant *v=identity_variant_info(i);
         if (v && v->sphincs==sphincs && name && strcmp(v->name,name)==0) return v;
     }
@@ -77,6 +80,7 @@ static const identity_variant *identity_variant_by_name(const char *name, int sp
 }
 static size_t identity_kem_ciphertext_len(int algorithm) {
     if (algorithm == EBP_HQC_5_V5_1) return EBP_HQC_5_CIPHERTEXT_LENGTH;
+    if (algorithm == EBP_FRODOKEM_1344_SHAKE) return EBP_FRODOKEM_CIPHERTEXT_LENGTH;
     return algorithm==EBP_ML_KEM_512?768u:algorithm==EBP_ML_KEM_768?1088u:algorithm==EBP_ML_KEM_1024?1568u:0;
 }
 static const char *strfield(const json_t *obj, const char *key) {
@@ -221,7 +225,9 @@ int ebp_identity_from_embedded_json(const uint8_t *data, size_t len, const char 
     *out=NULL;
     if (!data || !len || !(obj=json_loadb((const char *)data,len,JSON_REJECT_DUPLICATES|JSON_ALLOW_NUL,&error)) || !json_is_object(obj)) goto done;
     enc_type = strfield(obj,"encryptionKeyType");
-    kem_algorithm = equals(enc_type,"hqc") ? EBP_HQC_5_V5_1 : EBP_ML_KEM_1024;
+    kem_algorithm = EBP_ML_KEM_1024;
+    if (equals(enc_type,"hqc")) kem_algorithm = EBP_HQC_5_V5_1;
+    if (equals(enc_type,"frodokem")) kem_algorithm = EBP_FRODOKEM_1344_SHAKE;
     if ((json_object_get(obj,"signingKeyType") && !equals(strfield(obj,"signingKeyType"),"dilithium") && !equals(strfield(obj,"signingKeyType"),"sphincs")) ||
         (json_object_get(obj,"encryptionKeyType") && !equals(enc_type,kem_type(kem_algorithm))) ||
         (json_object_get(obj,"fingerprint") && !strfield(obj,"fingerprint"))) goto done;
@@ -232,7 +238,7 @@ int ebp_identity_from_embedded_json(const uint8_t *data, size_t len, const char 
     sign_details=json_object_get(obj,"signingKeyDetails"); kem_details=json_object_get(obj,"encryptionKeyDetails");
     if ((!sign_details || json_is_null(sign_details)) && json_object_set_new(obj,"signingKeyDetails",json_pack("{s:s}","variant",sphincs?"slh_dsa_sha2_256s":"ml_dsa87"))!=0) goto done;
     if (!kem_details || json_is_null(kem_details)) {
-        if (kem_algorithm == EBP_HQC_5_V5_1 ||
+        if (kem_algorithm != EBP_ML_KEM_1024 ||
             json_object_set_new(obj,"encryptionKeyDetails",json_pack("{s:s}","variant","ml_kem1024"))!=0) goto done;
     }
     if (json_object_set_new(obj,"fingerprint",json_string(fingerprint))!=0 ||
@@ -289,19 +295,23 @@ int ebp_identity_create(int sphincs, ebp_identity **out) {
     return ebp_identity_create_variants(sign_alg(sphincs),EBP_ML_KEM_1024,NULL,0,NULL,0,out);
 }
 int ebp_identity_from_hd_node(const uint8_t node[64], const uint8_t *path, size_t path_len, ebp_identity **out) {
+    static const struct { int algorithm; size_t seed_len; } kems[] = {
+        {EBP_ML_KEM_1024, 64}, {EBP_HQC_5_V5_1, EBP_HQC_5_SEED_LENGTH},
+        {EBP_FRODOKEM_1344_SHAKE, EBP_FRODOKEM_SEED_LENGTH}
+    };
     ebp_hd_path parsed; ebp_identity *id=NULL; json_t *provenance=NULL;
-    uint8_t sign_seed[96]={0}, kem_seed[64]={0}, *provenance_json=NULL;
+    uint8_t sign_seed[96]={0}, kem_seed[EBP_FRODOKEM_SEED_LENGTH]={0}, *provenance_json=NULL;
     size_t provenance_len=0;
-    int profile,sphincs,kem_algorithm,ok=0;
+    int profile,sphincs,ok=0;
     if (!out) return 0;
     *out=NULL;
     if (!node || !ebp_hd_parse_path(path,path_len,&parsed)) return 0;
     profile=(int)parsed.indices[1];
     sphincs=profile & 1;
-    kem_algorithm=profile>=2 ? EBP_HQC_5_V5_1 : EBP_ML_KEM_1024;
-    if (!ebp_hd_identity_seeds(node,profile,sign_seed,sphincs?96:32,kem_seed) ||
-        !ebp_identity_create_variants(sign_alg(sphincs),kem_algorithm,sign_seed,sphincs?96:32,
-                                      kem_seed,profile>=2?EBP_HQC_5_SEED_LENGTH:64,&id) ||
+    size_t kem_index=(size_t)profile/2;
+    if (!ebp_hd_identity_seeds_ex(node,profile,sign_seed,sphincs?96:32,kem_seed,sizeof(kem_seed)) ||
+        !ebp_identity_create_variants(sign_alg(sphincs),kems[kem_index].algorithm,sign_seed,sphincs?96:32,
+                                      kem_seed,kems[kem_index].seed_len,&id) ||
         !ebp_hd_provenance(path,path_len,&provenance_json,&provenance_len)) goto done;
     provenance=json_loadb((const char *)provenance_json,provenance_len,0,NULL);
     if (!provenance || json_object_set(id->public_data,"hdProvenance",provenance)!=0) goto done;

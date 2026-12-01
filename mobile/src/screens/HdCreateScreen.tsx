@@ -48,7 +48,8 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   const [mnemonic, setMnemonic] = useState('');
   const [confirmMnemonic, setConfirmMnemonic] = useState('');
   const [passphrase, setPassphrase] = useState('');
-  const [standardProfile, setStandardProfile] = useState<'dilithium' | 'sphincs'>('dilithium');
+  const [signingType, setSigningType] = useState<'dilithium' | 'sphincs'>('dilithium');
+  const [encryptionType, setEncryptionType] = useState<'kyber' | 'frodokem'>('kyber');
   const [change, setChange] = useState<HdChange>('external');
   const [overwrite, setOverwrite] = useState(false);
   const [account, setAccount] = useState('0');
@@ -63,7 +64,11 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   useFocusEffect(useCallback(() => {
     setExperimentalHqc(isExperimentalHqcEnabled());
   }, []));
-  const profile: HdProfile = experimentalHqc ? NO_LATTICES_PROFILE : standardProfile;
+  const profile: HdProfile = experimentalHqc
+    ? NO_LATTICES_PROFILE
+    : encryptionType === 'frodokem'
+    ? `${signingType}-frodokem`
+    : signingType;
 
   const onGenerate = () => {
     const next = createHdMnemonic(256);
@@ -259,11 +264,20 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
         <>
           <SectionTitle>Signing algorithm</SectionTitle>
           <SegmentedControl
-            value={standardProfile}
-            onChange={value => setStandardProfile(value as 'dilithium' | 'sphincs')}
+            value={signingType}
+            onChange={value => setSigningType(value as 'dilithium' | 'sphincs')}
             options={[
               {label: 'ML-DSA', value: 'dilithium'},
               {label: 'SLH-DSA', value: 'sphincs'},
+            ]}
+          />
+          <SectionTitle>Encryption algorithm</SectionTitle>
+          <SegmentedControl
+            value={encryptionType}
+            onChange={value => setEncryptionType(value as 'kyber' | 'frodokem')}
+            options={[
+              {label: 'ML-KEM-1024', value: 'kyber'},
+              {label: 'FrodoKEM-1344', value: 'frodokem'},
             ]}
           />
         </>

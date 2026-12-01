@@ -45,6 +45,7 @@ const {Identity, setExperimentalHqcEnabled, parseEbpPayloadInput, cryptoSource, 
   module.exports;
 const sender = new Identity('dilithium', 'kyber');
 const recipient = new Identity('dilithium', 'kyber');
+const frodo = new Identity('sphincs', 'frodokem');
 const key = webcrypto.getRandomValues(new Uint8Array(32));
 const raw = sender.toStorageFormatWithKey(
   key,
@@ -76,7 +77,7 @@ try {
   const input = {
     raw,
     key: Array.from(key),
-    contacts: [recipient.summary],
+    contacts: [recipient.summary, frodo.summary],
     message,
     sign: true,
     includePublicKeys: true,
@@ -96,7 +97,7 @@ try {
     } else {
       assert.equal(payload.senderIdentity, undefined);
     }
-    for (const identity of [recipient, sender]) {
+    for (const identity of [recipient, sender, frodo]) {
       const decrypted = identity.decryptAndVerifyMulti(payload, sender.summary);
       assert.equal(decrypted.message, message);
       assert.equal(decrypted.verified, true);

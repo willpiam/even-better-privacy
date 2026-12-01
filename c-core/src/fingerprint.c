@@ -12,6 +12,7 @@ static uint32_t polymod_step(uint32_t pre) {
 static const char *fingerprint_hrp(int sphincs, int kem_algorithm) {
     if (sphincs != 0 && sphincs != 1) return NULL;
     if (kem_algorithm == EBP_HQC_5_V5_1) return sphincs ? "ebp_testsh" : "ebp_testdh";
+    if (kem_algorithm == EBP_FRODOKEM_1344_SHAKE) return sphincs ? "ebpsf" : "ebpdf";
     if (kem_algorithm == EBP_ML_KEM_512 || kem_algorithm == EBP_ML_KEM_768 ||
         kem_algorithm == EBP_ML_KEM_1024) return sphincs ? "ebpsk" : "ebpdk";
     return NULL;
@@ -61,6 +62,8 @@ static int fingerprint_from_keys(int sphincs, int kem_algorithm, const uint8_t *
     if (kem_algorithm == EBP_HQC_5_V5_1) {
         if (enc_len != EBP_HQC_5_PUBLIC_KEY_LENGTH || (enc[enc_len-1] & 0xe0u)) return 0;
     } else if (enc_len == EBP_HQC_5_PUBLIC_KEY_LENGTH) return 0;
+    if ((kem_algorithm == EBP_FRODOKEM_1344_SHAKE) !=
+        (enc_len == EBP_FRODOKEM_PUBLIC_KEY_LENGTH)) return 0;
     if (
         !ebp_sha256(sign,sign_len,sign_leaf) || !ebp_sha256(enc,enc_len,encryption_leaf)) return 0;
     return fingerprint_from_leaves(fingerprint_hrp(sphincs,kem_algorithm),sign_leaf,encryption_leaf,out);
@@ -83,8 +86,8 @@ int ebp_fingerprint_decode(const char *fingerprint, int *sphincs, uint8_t root[3
     if (length == 64 && fingerprint[5] == '1') hrp_len = 5;
     else if (length == 69 && fingerprint[10] == '1') hrp_len = 10;
     else return 0;
-    if (!memcmp(fingerprint,"ebpdk",5) && hrp_len == 5) profile=0;
-    else if (!memcmp(fingerprint,"ebpsk",5) && hrp_len == 5) profile=1;
+    if (hrp_len == 5 && (!memcmp(fingerprint,"ebpdk",5) || !memcmp(fingerprint,"ebpdf",5))) profile=0;
+    else if (hrp_len == 5 && (!memcmp(fingerprint,"ebpsk",5) || !memcmp(fingerprint,"ebpsf",5))) profile=1;
     else if (hrp_len == 10 && !memcmp(fingerprint,"ebp_testdh",10)) profile=0;
     else if (hrp_len == 10 && !memcmp(fingerprint,"ebp_testsh",10)) profile=1;
     else return 0;

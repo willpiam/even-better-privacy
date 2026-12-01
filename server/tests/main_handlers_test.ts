@@ -76,6 +76,34 @@ async function registerIdentity(mod: MainModule) {
 }
 
 Deno.test({
+  name: "FrodoKEM identities publish and resolve with both Bech32 prefixes",
+  sanitizeResources: false,
+  async fn() {
+    await withServer(async (mod) => {
+      for (const [signing, prefix] of [["dilithium", "ebpdf1"], ["sphincs", "ebpsf1"]] as const) {
+        const summary = identityRegistrationPayload(new Identity(signing, "frodokem"));
+        assert(summary.fingerprint.startsWith(prefix));
+        const response = await mod.handleRequest(new Request("http://localhost/api/v1/identity", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(summary),
+        }));
+        assertEquals(response.status, 200);
+        assertEquals((await response.json()).fingerprint, summary.fingerprint);
+        const fetched = await mod.handleRequest(
+          new Request(`http://localhost/api/v1/identity/${summary.fingerprint}`),
+        );
+        assertEquals(fetched.status, 200);
+        const identity = await fetched.json();
+        assertEquals(identity.encryptionKeyType, "frodokem");
+        assertEquals(identity.encryptionKey, summary.encryptionKey);
+        assertEquals(identity.encryptionKeyDetails, summary.encryptionKeyDetails);
+      }
+    });
+  },
+});
+
+Deno.test({
   name: "HQC publication requires SPHINCS+, preserves the test fingerprint, and can be paused",
   // The SQLite FFI library stays loaded for the lifetime of the test process.
   sanitizeResources: false,

@@ -667,7 +667,9 @@ export async function handleMessageRoutes(
             signingKeyType: data.signingKeyType === "sphincs"
               ? "sphincs"
               : "dilithium",
-            encryptionKeyType: data.encryptionKeyType === "hqc" ? "hqc" : "kyber",
+            encryptionKeyType: isEncryptionKeyType(data.encryptionKeyType)
+              ? data.encryptionKeyType
+              : "kyber",
             signingKey: data.signingKey,
             encryptionKey: data.encryptionKey,
             signingKeyDetails: (data
@@ -705,7 +707,9 @@ export async function handleMessageRoutes(
             ? embeddedIdentity.fingerprint
             : "",
           signingKeyType,
-          encryptionKeyType: embeddedIdentity.encryptionKeyType === "hqc" ? "hqc" : "kyber",
+          encryptionKeyType: isEncryptionKeyType(embeddedIdentity.encryptionKeyType)
+            ? embeddedIdentity.encryptionKeyType
+            : "kyber",
           signingKey,
           encryptionKey,
           signingKeyDetails: (embeddedIdentity

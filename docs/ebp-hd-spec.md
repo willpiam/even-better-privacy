@@ -26,7 +26,7 @@ Conforming implementations must:
   equal to `0x454250`.
 - Derive master and child nodes with HKDF-SHA512 and the EBP domain tags defined
   below.
-- Expand leaves to the profile-specific signing seed and ML-KEM seed lengths
+- Expand leaves to the profile-specific signing and KEM seed lengths
   defined below.
 - Produce identity fingerprints matching the canonical vectors.
 
@@ -111,7 +111,8 @@ Segments:
 
 - `ebp'`: EBP-private purpose constant (`0x454250`, the ASCII string `EBP` as an
   integer).
-- `profile'`: `dilithium'` or `sphincs'`.
+- `profile'`: `dilithium'`, `sphincs'`, or an [HQC](#experimental-hqc-5-profiles)
+  or [FrodoKEM](#frodokem-profiles) profile.
 - `account'`: user-facing persona or organization account.
 - `change`: `0` for external/published identities, `1` for internal/recovery
   identities.
@@ -202,6 +203,20 @@ experimental profile and specification version with the recovery path.
 Application creation in **No lattices - experimental** mode uses the
 `sphincs-hqc` profile. Key servers accept new HQC publications for that key
 pair and hosted mailboxes on `test.pqpost.com`.
+
+### FrodoKEM profiles
+
+`dilithium-frodokem'` and `sphincs-frodokem'` use hardened profile indices
+4 and 5. The signing seed uses the full profile name in the signing domain
+above, with lengths of 32 and 96 bytes respectively. The KEM seed uses
+`ebp-hd-v1:leaf:frodokem-1344-shake:kem-seed` as HKDF info. Its 112 bytes
+are the concatenation of the 32-byte fallback secret, 64-byte noise seed,
+and 16-byte matrix seed input used in salted FrodoKEM key generation.
+
+Public records use encryption key type `frodokem` and variant
+`frodokem_1344_shake`. Their Bech32 HRPs are `ebpdf` for Dilithium and
+`ebpsf` for SPHINCS+. The public key is 21,520 bytes, the expanded private
+key is 43,088 bytes, and the KEM ciphertext is 21,696 bytes.
 
 ## Storage
 

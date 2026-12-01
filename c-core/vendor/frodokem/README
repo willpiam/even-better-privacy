@@ -1,0 +1,13 @@
+Salted FrodoKEM-1344-SHAKE from the FrodoKEM team's reference implementation,
+commit e1edeb3af1fae0d5727683bd2f5465280ec2437a.
+https://github.com/microsoft/PQCrypto-LWEKE/tree/e1edeb3af1fae0d5727683bd2f5465280ec2437a
+
+EBP builds the portable SHAKE variant using its existing FIPS202 code. The
+wrapper passes entropy directly to key generation and encapsulation. Keeping
+entropy local to each call lets HD derivation supply its own seed. The
+adaptation uses byte copies for potentially unaligned data.
+
+Run scripts/build_frodokem_js.sh to regenerate the JavaScript core from these
+sources with Clang, a WASI sysroot, and Binaryen's wasm2js. Using wasm2js lets
+the TypeScript clients use the same KEM in runtimes without WebAssembly.
+The checked-in module was generated with Clang 19.1.7 and Binaryen 120.

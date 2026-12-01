@@ -1,6 +1,7 @@
 import {EMAIL_VERIFY_REQUEST_PATH, verificationRequestDetail} from "../../common/MailVerification.ts";
 import { type ExternalIdentity } from "../../core/Identity.ts";
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import { sha256Hex } from "../../core/MessageHash.ts";
 import {
   apiUrl,
@@ -341,7 +342,9 @@ export async function handlePublicationRoutes(
     const signingKeyType = b?.signingKeyType === "sphincs"
       ? "sphincs" as const
       : "dilithium" as const;
-    const encryptionKeyType = b?.encryptionKeyType === "hqc" ? "hqc" : "kyber";
+    const encryptionKeyType = isEncryptionKeyType(b?.encryptionKeyType)
+      ? b.encryptionKeyType
+      : "kyber";
 
     const details = { ...(b?.details ?? {}) };
     const detailsMeta = { ...(b?.detailsMeta ?? {}) };

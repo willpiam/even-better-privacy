@@ -100,10 +100,11 @@
                 <option value="sphincs">SPHINCS+</option>
               </select>
             </label>
-            <label id="gen-encryption-field" hidden>Encryption Algorithm
+            <label>Encryption Algorithm
               <select id="gen-encryption">
                 <option value="kyber">ML-KEM-1024</option>
-                <option value="hqc">HQC-5 (experimental)</option>
+                <option value="frodokem">FrodoKEM-1344-SHAKE</option>
+                <option value="hqc" hidden disabled>HQC-5 (experimental)</option>
               </select>
             </label>
             <label class="inline"><input id="gen-force" type="checkbox" />
@@ -151,6 +152,8 @@
               <select id="hd-profile">
                 <option value="dilithium">Dilithium</option>
                 <option value="sphincs">SPHINCS+</option>
+                <option value="dilithium-frodokem">Dilithium and FrodoKEM</option>
+                <option value="sphincs-frodokem">SPHINCS+ and FrodoKEM</option>
                 <option value="sphincs-hqc" data-hqc-profile hidden disabled>SPHINCS+ and HQC-5</option>
               </select>
             </label>

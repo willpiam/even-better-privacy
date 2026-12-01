@@ -80,6 +80,11 @@ pass either profile to `Identity.from_hd_seed` for deterministic recovery.
 The raw KEM algorithm identifier is `HQC_5_V5_1`. HQC-5 also uses implicit
 rejection.
 
+Use `Identity("dilithium-frodokem")` or `Identity("sphincs-frodokem")`
+to create an identity with salted FrodoKEM-1344-SHAKE. Both profile names
+also work with `Identity.from_hd_seed`. The raw KEM algorithm identifier
+is `FRODOKEM_1344_SHAKE`.
+
 For standard account paths, `hd_identity_seeds` derives raw signing and KEM
 seeds. `hd_node_from_path` derives a node from a supported five-segment path,
 and `identity_fingerprint` computes a fingerprint from raw public keys.

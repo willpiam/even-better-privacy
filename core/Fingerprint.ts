@@ -5,8 +5,11 @@ import type { EncryptionKeyOptions, SigningKeyOptions } from "./Keys.ts";
 import { bech32 } from "bech32";
 import { concatBytes, hexToBytes, toHex } from "./Hex.ts";
 import {
+  FRODOKEM_PUBLIC_KEY_LENGTH,
+  FRODOKEM_VARIANT,
   HQC_PUBLIC_KEY_LENGTH,
   HQC_VARIANT,
+  isEncryptionKeyType,
   isValidKemPublicKey,
 } from "./KemProfiles.ts";
 
@@ -20,17 +23,13 @@ export type IdentityFingerprintInput = {
 };
 
 export const FINGERPRINT_BYTE_LENGTH = 32;
-export const FINGERPRINT_HRPS = [
-  "ebpdk",
-  "ebpsk",
-  "ebp_testdh",
-  "ebp_testsh",
-] as const;
-
 const HRPS: Record<SigningKeyOptions, Record<EncryptionKeyOptions, string>> = {
-  dilithium: { kyber: "ebpdk", hqc: "ebp_testdh" },
-  sphincs: { kyber: "ebpsk", hqc: "ebp_testsh" },
+  dilithium: { kyber: "ebpdk", hqc: "ebp_testdh", frodokem: "ebpdf" },
+  sphincs: { kyber: "ebpsk", hqc: "ebp_testsh", frodokem: "ebpsf" },
 };
+export const FINGERPRINT_HRPS: readonly string[] = Object.values(HRPS).flatMap(
+  Object.values,
+);
 
 function parseLeafHashHex(hash: string, label: string): Uint8Array {
   const bytes = hexToBytes(hash);
@@ -47,7 +46,7 @@ function getFingerprintHrp(
   if (signingKeyType !== "dilithium" && signingKeyType !== "sphincs") {
     throw new Error(`Unsupported signing key type: ${signingKeyType}`);
   }
-  if (encryptionKeyType !== "kyber" && encryptionKeyType !== "hqc") {
+  if (!isEncryptionKeyType(encryptionKeyType)) {
     throw new Error(`Unsupported encryption key type: ${encryptionKeyType}`);
   }
   return HRPS[signingKeyType][encryptionKeyType];
@@ -70,6 +69,14 @@ export function computeEncryptionLeafRaw(
   }
   if (type === "kyber" && bytes.length === HQC_PUBLIC_KEY_LENGTH) {
     throw new Error("HQC public keys require an HQC fingerprint");
+  }
+  if (
+    type === "frodokem" && !isValidKemPublicKey(type, FRODOKEM_VARIANT, bytes)
+  ) {
+    throw new Error("Invalid FrodoKEM public key");
+  }
+  if (type === "kyber" && bytes.length === FRODOKEM_PUBLIC_KEY_LENGTH) {
+    throw new Error("FrodoKEM public keys require a FrodoKEM fingerprint");
   }
   return sha256(bytes);
 }
@@ -147,9 +154,7 @@ export function decodeFingerprintBech32(
 export function isValidFingerprintBech32(fingerprint: string): boolean {
   try {
     const decoded = decodeFingerprintBech32(fingerprint);
-    return FINGERPRINT_HRPS.includes(
-      decoded.hrp as (typeof FINGERPRINT_HRPS)[number],
-    );
+    return FINGERPRINT_HRPS.includes(decoded.hrp);
   } catch {
     return false;
   }

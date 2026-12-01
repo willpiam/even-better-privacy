@@ -34,8 +34,10 @@ function usage(): never {
   ebp hd generate-mnemonic [--strength 128|160|192|224|256]
   ebp hd verify-mnemonic [--mnemonic <words>]
   ebp hd derive --path <path> [--mnemonic <words>] [--passphrase <phrase>] --out <name>
-  ebp hd new-identity <name> --account <n> [--profile dilithium|sphincs|sphincs-hqc] [--change external|internal] [--index <n>] [--mnemonic <words>]
-  ebp hd discover [--account <n>] [--profile dilithium|sphincs|sphincs-hqc] [--gap-limit <n>] [--server <url>] [--mnemonic <words>]`);
+  ebp hd new-identity <name> --account <n> [--profile <type>] [--change external|internal] [--index <n>] [--mnemonic <words>]
+  ebp hd discover [--account <n>] [--profile <type>] [--gap-limit <n>] [--server <url>] [--mnemonic <words>]
+
+Profiles: dilithium, sphincs, dilithium-frodokem, sphincs-frodokem, sphincs-hqc (experimental)`);
   Deno.exit(1);
 }
 
@@ -68,7 +70,9 @@ function profileArg(args: ReturnType<typeof parseArgs>): HdProfile {
   const profile = stringArg(args, "profile") ??
     (isExperimentalHqcEnabled() ? NO_LATTICES_PROFILE : "dilithium");
   if (!isHdProfile(profile)) {
-    throw new Error("--profile must be dilithium, sphincs, or sphincs-hqc");
+    throw new Error(
+      "--profile must be dilithium, sphincs, dilithium-frodokem, sphincs-frodokem, or sphincs-hqc",
+    );
   }
   requireCreationProfile(profile);
   return profile;

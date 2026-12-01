@@ -24,9 +24,19 @@ export type ScannedContact = {
 };
 
 const frameDataLength = 1000;
-const maxFrames = {legacy: 7, hqc: 16};
+const formats = {
+  '1': {keyType: 'kyber', maxFrames: 7, fieldCounts: [7]},
+  '2': {keyType: 'kyber', maxFrames: 7, fieldCounts: [8]},
+  '3': {keyType: 'hqc', maxFrames: 16, fieldCounts: [7, 8]},
+  '4': {keyType: 'frodokem', maxFrames: 36, fieldCounts: [7, 8]},
+} satisfies Record<string, {
+  keyType: PublicKeys['encryptionKeyType'];
+  maxFrames: number;
+  fieldCounts: number[];
+}>;
+type ContactQrVersion = keyof typeof formats;
 export const contactQrNameLimit = 64;
-const framePattern = /^EBP-CONTACT-([123]):([a-f0-9]{64}):([1-9]\d?)\/([1-9]\d?):([ -~]+)$/;
+const framePattern = /^EBP-CONTACT-([1-4]):([a-f0-9]{64}):([1-9]\d?)\/([1-9]\d?):([ -~]+)$/;
 
 function validatePublicKeys(
   record: Record<string, unknown>,
@@ -67,7 +77,11 @@ export function encodeContactQr(
   if (email !== undefined && !isShareableEmail(email)) {
     throw new Error('Invalid contact email address.');
   }
-  const version = keys.encryptionKeyType === 'hqc' ? '3' : email === undefined ? '1' : '2';
+  const version = ({
+    kyber: email === undefined ? '1' : '2',
+    hqc: '3',
+    frodokem: '4',
+  } as const)[keys.encryptionKeyType];
   // Escape non-ASCII so camera decoders agree on the contents and digest.
   const payload = JSON.stringify([
     keys.fingerprint,
@@ -84,7 +98,7 @@ export function encodeContactQr(
   );
   const digest = sha256Hex(payload);
   const count = Math.ceil(payload.length / frameDataLength);
-  if (count > maxFrames[version === '3' ? 'hqc' : 'legacy'])
+  if (count > formats[version].maxFrames)
     throw new Error('The identity is too large to share by QR.');
   return Array.from({length: count}, (_, index) => {
     const start = index * frameDataLength;
@@ -93,13 +107,12 @@ export function encodeContactQr(
   });
 }
 
-function decodePayload(payload: string, version: string): ScannedContact {
+function decodePayload(payload: string, version: ContactQrVersion): ScannedContact {
   const fields: unknown = JSON.parse(payload);
+  const format = formats[version];
   if (
     !Array.isArray(fields) ||
-    (version === '3'
-      ? fields.length !== 7 && fields.length !== 8
-      : fields.length !== (version === '1' ? 7 : 8)) ||
+    !format.fieldCounts.includes(fields.length) ||
     !fields.every(field => typeof field === 'string')
   ) {
     throw new Error('Invalid contact QR data.');
@@ -127,7 +140,7 @@ function decodePayload(payload: string, version: string): ScannedContact {
       signingKey,
       signingKeyDetails: {variant: signingVariant},
       encryptionKey: toHex(encryptionKeyBytes),
-      encryptionKeyType: version === '3' ? 'hqc' : 'kyber',
+      encryptionKeyType: format.keyType,
       encryptionKeyDetails: {variant: encryptionVariant},
     },
     fingerprint,
@@ -140,7 +153,7 @@ function decodePayload(payload: string, version: string): ScannedContact {
 
 /** Collects one contact at a time, allowing repeated and out-of-order frames. */
 export class ContactQrScanner {
-  private version?: string;
+  private version?: ContactQrVersion;
   private digest?: string;
   private total = 0;
   private readonly chunks = new Map<number, string>();
@@ -154,12 +167,13 @@ export class ContactQrScanner {
       value.length <= frameDataLength + 90 && framePattern.exec(value);
     if (!match || match[0] !== value)
       throw new Error('Scan an EBP contact QR code.');
-    const [, version, digest, position, count, chunk] = match;
+    const [, rawVersion, digest, position, count, chunk] = match;
+    const version = rawVersion as ContactQrVersion;
     const index = Number(position);
     const total = Number(count);
     if (
       index > total ||
-      total > maxFrames[version === '3' ? 'hqc' : 'legacy'] ||
+      total > formats[version].maxFrames ||
       chunk.length > frameDataLength ||
       (index < total && chunk.length !== frameDataLength)
     ) {

@@ -75,6 +75,23 @@ describe('contact QR exchange', () => {
     },
   );
 
+  test('exchanges a FrodoKEM contact by QR and NFC', () => {
+    const {summary} = new Identity('dilithium', 'frodokem');
+    const frames = encodeContactQr(summary, 'Alice', 'alice@example.test');
+    expect(frames.length).toBeGreaterThan(16);
+    expect(frames[0]).toMatch(/^EBP-CONTACT-4:/);
+    const payload = frames.join('\n');
+    expect(payload.length).toBeLessThanOrEqual(MAX_NFC_PAYLOAD_BYTES);
+    const scanner = new ContactQrScanner();
+    const received = [...frames].reverse().map(frame => scanner.add(frame));
+    expect(received.at(-1)?.contact).toEqual(decodeNfcContact(payload));
+    expect(received.at(-1)?.contact?.identity).toMatchObject({
+      fingerprint: summary.fingerprint,
+      encryptionKey: summary.encryptionKey,
+      encryptionKeyDetails: summary.encryptionKeyDetails,
+    });
+  });
+
   test('shares only an active cleartext email from the identity', () => {
     const email = 'Alice@example.test';
     const opaque: [string, string] = [sha256Hex(email), 'opaque proof'];

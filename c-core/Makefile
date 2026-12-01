@@ -1,7 +1,7 @@
 CC ?= cc
 PKG_CONFIG ?= pkg-config
 CFLAGS ?= -O2 -Wall -Wextra -Werror -std=c11
-CPPFLAGS += -Iinclude -Ivendor/ryu -Ivendor/jansson/src -Ivendor/hqc -DHAVE_CONFIG_H $(shell $(PKG_CONFIG) --cflags libcrypto 2>/dev/null)
+CPPFLAGS += -Iinclude -Ivendor/ryu -Ivendor/jansson/src -Ivendor/hqc -Ivendor/frodokem -DHAVE_CONFIG_H $(shell $(PKG_CONFIG) --cflags libcrypto 2>/dev/null)
 # Hide the static OpenSSL symbols so an OpenSSL already loaded by the host
 # process cannot replace the version selected when this library was built.
 comma := ,
@@ -10,8 +10,8 @@ OPENSSL_STATIC := $(subst -lcrypto,-Wl$(comma)-Bstatic -lcrypto -Wl$(comma)-Bdyn
 LDLIBS += $(OPENSSL_STATIC) -Wl,--exclude-libs,ALL -largon2 -lutf8proc -lm
 CORE_SOURCES := src/ebp_core.c src/pq.c src/hd.c src/fingerprint.c src/envelope.c src/kem_cipher.c src/mnemonic.c src/multi.c src/identity.c src/payload.c src/proof.c src/file_payload.c src/multi_envelope.c src/json_compat.c src/jcs.c vendor/ryu/ryu/d2s.c
 JANSSON_SOURCES := $(wildcard vendor/jansson/src/*.c)
-SOURCES := $(CORE_SOURCES) $(JANSSON_SOURCES) $(wildcard vendor/hqc/*.c)
-HEADERS := include/ebp_core.h src/bip39_words.inc src/json_compat.h src/jcs.h $(wildcard vendor/jansson/src/*.h vendor/hqc/*.h)
+SOURCES := $(CORE_SOURCES) $(JANSSON_SOURCES) $(wildcard vendor/hqc/*.c) vendor/frodokem/frodo1344.c vendor/frodokem/util.c
+HEADERS := include/ebp_core.h src/bip39_words.inc src/json_compat.h src/jcs.h $(wildcard vendor/jansson/src/*.h vendor/hqc/*.h vendor/frodokem/*.h vendor/frodokem/*.c)
 VISIBILITY := -fvisibility=hidden
 SANITIZE := -fsanitize=address,undefined -fno-omit-frame-pointer
 

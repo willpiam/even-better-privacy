@@ -70,20 +70,20 @@ function concatBytes(a, b) {
 }
 
 const FINGERPRINT_BYTE_LENGTH = 32;
-const FINGERPRINT_HRPS = ["ebpdk", "ebpsk", "ebp_testdh", "ebp_testsh"];
+const HRPS = {
+	dilithium: { kyber: "ebpdk", hqc: "ebp_testdh", frodokem: "ebpdf" },
+	sphincs: { kyber: "ebpsk", hqc: "ebp_testsh", frodokem: "ebpsf" },
+};
+const FINGERPRINT_HRPS = Object.values(HRPS).flatMap(Object.values);
 
 function getFingerprintHrp(signingKeyType, encryptionKeyType) {
-	if (encryptionKeyType === "hqc") {
-		if (signingKeyType === "dilithium") return "ebp_testdh";
-		if (signingKeyType === "sphincs") return "ebp_testsh";
+	if (!Object.hasOwn(HRPS, signingKeyType)) {
 		throw new Error(`Unsupported signing key type: ${signingKeyType}`);
 	}
-	if (encryptionKeyType !== "kyber") {
+	if (!Object.hasOwn(HRPS[signingKeyType], encryptionKeyType)) {
 		throw new Error(`Unsupported encryption key type: ${encryptionKeyType}`);
 	}
-	if (signingKeyType === "dilithium") return "ebpdk";
-	if (signingKeyType === "sphincs") return "ebpsk";
-	throw new Error(`Unsupported signing key type: ${signingKeyType}`);
+	return HRPS[signingKeyType][encryptionKeyType];
 }
 
 // Mirrors `core/Fingerprint.ts::computeIdentityMerkleRootRaw`. The signing
@@ -99,6 +99,12 @@ function computeIdentityMerkleRootRaw(input) {
 	}
 	if (input.encryptionKeyType === "kyber" && encryptionKey.length === 7237) {
 		throw new Error("HQC public keys require an HQC fingerprint");
+	}
+	if (input.encryptionKeyType === "frodokem" && encryptionKey.length !== 21520) {
+		throw new Error("Invalid FrodoKEM public key");
+	}
+	if (input.encryptionKeyType === "kyber" && encryptionKey.length === 21520) {
+		throw new Error("FrodoKEM public keys require a FrodoKEM fingerprint");
 	}
 	const encryptionLeaf = sha256(encryptionKey);
 	return sha256(concatBytes(signingLeaf, encryptionLeaf));

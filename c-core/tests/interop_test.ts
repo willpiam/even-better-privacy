@@ -109,6 +109,56 @@ Deno.test("HQC-5 draft HD identities, storage, and mixed recipient envelopes int
   }
 });
 
+Deno.test("FrodoKEM-1344-SHAKE HD identities and mixed envelopes interoperate", async () => {
+  const seed = new Uint8Array(64).fill(12);
+  const password = "interop password";
+  const kyber = new Identity("dilithium", "kyber");
+  const kyberStorage = kyber.toStorageFormat(password);
+  for (const profile of ["dilithium-frodokem", "sphincs-frodokem"] as const) {
+    const slot = { profile, account: 2, change: "external", index: 4 } as const;
+    const frodo = Identity.fromAccount(seed, slot);
+    const native = (await python<{public: typeof frodo.publicData; storage: string}>({
+      operation: "identity_hd",
+      seed: hex(seed),
+      profile,
+      account: String(slot.account),
+      change: slot.change,
+      index: String(slot.index),
+      password,
+    })).result;
+    assertEquals(native.public.fingerprint, frodo.toFingerprint());
+    assertEquals(native.public.hdProvenance, frodo.hdProvenance);
+    assertEquals(native.public.encryptionKey, frodo.encryptionKey.publicKey);
+
+    const storage = frodo.toStorageFormat(password);
+    const loaded = Identity.fromStorageFormat(native.storage, password);
+    const message = "FrodoKEM interoperability";
+    const fromTs = kyber.signAndEncryptForMany(message, [kyber.summary, frodo.summary]);
+    const decoded = (await python<{message: string; verified: boolean}>({
+      operation: "multi_signed_decrypt",
+      recipient: storage,
+      sender: kyberStorage,
+      payload: JSON.stringify(fromTs),
+      password,
+    })).result;
+    assertEquals(decoded.message, message);
+    assertEquals(decoded.verified, true);
+    const fromC = (await python<typeof fromTs>({
+      operation: "multi_signed_encrypt",
+      sender: kyberStorage,
+      recipient_storages: JSON.stringify([native.storage, kyberStorage]),
+      message,
+      manifest: "[]",
+      password,
+    })).result;
+    for (const recipient of [loaded, kyber]) {
+      const result = recipient.decryptAndVerifyMulti(fromC, kyber.summary);
+      assertEquals(result.message, message);
+      assertEquals(result.verified, true);
+    }
+  }
+});
+
 Deno.test("Python bridge loads the intended OpenSSL library", async () => {
   const version = (await python({ operation: "openssl_version" })).result;
   const expected = Deno.env.get("EBP_EXPECT_OPENSSL_VERSION") ?? "OpenSSL ";
@@ -981,7 +1031,7 @@ Deno.test("arbitrary supported HD paths match TypeScript derivation", async () =
     const actual = (await python<{key: string; chain: string; profile: string}>({operation: "hd_path", seed: hex(seed), path})).result;
     assertEquals(actual, {key: hex(expected.key), chain: hex(expected.chainCode), profile: parsed.profile});
   }
-  for (const path of ["m", "m/ebp/0'/0'/0/0", "m/ebp'/dilithium/0'/0/0", "m/ebp'/4'/0'/0/0", "m/ebp'/2/0'/0/0", "m/ebp'/0/0/0/0", "m/ebp'/0/0'/2/0", "m/ebp'/0/0'/0/2147483648", "m/ebp'/0/0'/0/0/1"]) {
+  for (const path of ["m", "m/ebp/0'/0'/0/0", "m/ebp'/dilithium/0'/0/0", "m/ebp'/6'/0'/0/0", "m/ebp'/4/0'/0/0", "m/ebp'/2/0'/0/0", "m/ebp'/0/0/0/0", "m/ebp'/0/0'/2/0", "m/ebp'/0/0'/0/2147483648", "m/ebp'/0/0'/0/0/1"]) {
     assertEquals((await python({operation: "hd_path", seed: hex(seed), path})).error, "invalid ciphertext");
   }
 });

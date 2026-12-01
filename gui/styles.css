@@ -385,10 +385,6 @@ label.inline {
   font-weight: 400;
 }
 
-#gen-encryption-field[hidden] {
-  display: none;
-}
-
 input, select, textarea {
   font: inherit;
   font-size: 0.9rem;

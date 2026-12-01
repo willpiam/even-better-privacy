@@ -1,5 +1,6 @@
 import { apiUrl, type CLIContext } from "../../cli/utils.ts";
 import type { ExternalIdentity } from "../../core/Identity.ts";
+import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
 import {
   tryResolveSenderIdentity,
 } from "../../common/SenderResolution.ts";
@@ -32,7 +33,9 @@ export async function tryResolveSenderForCtx(
             signingKeyType: data.signingKeyType === "sphincs"
               ? "sphincs"
               : "dilithium",
-            encryptionKeyType: data.encryptionKeyType === "hqc" ? "hqc" : "kyber",
+            encryptionKeyType: isEncryptionKeyType(data.encryptionKeyType)
+              ? data.encryptionKeyType
+              : "kyber",
             signingKey: data.signingKey,
             encryptionKey: data.encryptionKey,
             signingKeyDetails: (data.signingKeyDetails as ExternalIdentity[

@@ -121,7 +121,7 @@ USAGE:
 COMMANDS:
   generate [name]       Generate a new identity (default: identity)
     --signing <type>    Signing key type: dilithium (default) or sphincs
-    --encryption <type> Encryption key type: kyber (default) or hqc (experimental)
+    --encryption <type> Encryption key type: kyber (default), frodokem, or hqc (experimental)
     --force             Overwrite existing identity
     --revocation-cert   Generate an emergency revocation certificate
     --revocation-output <file>  Save emergency certificate to file
@@ -141,7 +141,8 @@ COMMANDS:
     --revocation-output <file>  Save emergency certificate to file
   hd new-identity <name>  Derive the next account identity
     --account <n>       Account/persona number (default: 0)
-    --profile <type>    dilithium (default), sphincs, or sphincs-hqc (experimental)
+    --profile <type>    dilithium (default), sphincs, dilithium-frodokem,
+                        sphincs-frodokem, or sphincs-hqc (experimental)
     --change <type>     external (default) or internal
     --revocation-cert   Print an emergency revocation certificate
     --revocation-output <file>  Save emergency certificate to file

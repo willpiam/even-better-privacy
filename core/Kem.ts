@@ -4,6 +4,7 @@ import { randomBytes } from "@noble/hashes/utils";
 import * as kyber from "@noble/post-quantum/ml-kem";
 import type { ExternalIdentity } from "./ExternalIdentity.ts";
 import { computeExternalFingerprint } from "./Fingerprint.ts";
+import { frodoKem1344Shake } from "./FrodoKem.ts";
 import { concatBytes, hexToBytes, toHex } from "./Hex.ts";
 import { requireExperimentalHqc } from "./Hqc.ts";
 import {
@@ -19,7 +20,11 @@ const TAG_LENGTH = 16;
 
 type KemKeys = { publicKey: Uint8Array; secretKey: Uint8Array };
 
-function mlKem(variant: string) {
+function standardKem(
+  type: Exclude<EncryptionKeyOptions, "hqc">,
+  variant: string,
+) {
+  if (type === "frodokem") return frodoKem1344Shake;
   return kyber[variant as "ml_kem512" | "ml_kem768" | "ml_kem1024"];
 }
 
@@ -29,8 +34,8 @@ export function generateKemKeys(
   seed?: Uint8Array,
 ): KemKeys {
   kemProfile(type, variant);
-  if (type === "kyber") {
-    return mlKem(variant).keygen(seed ?? randomBytes(64));
+  if (type !== "hqc") {
+    return standardKem(type, variant).keygen(seed);
   }
   const hqc = requireExperimentalHqc();
   const [publicKey, secretKey] = seed
@@ -48,11 +53,18 @@ export function deserializeKemKeys(type: EncryptionKeyOptions, json: string) {
   const publicKey = hexToBytes(data.publicKey);
   const secretKey = hexToBytes(data.secretKey);
   if (
-    type === "hqc" &&
+    type !== "kyber" &&
     (!isValidKemPublicKey(type, variant, publicKey) ||
       secretKey.length !== profile.secretKeyLength)
   ) {
-    throw new Error("Invalid HQC key");
+    throw new Error(`Invalid ${type === "hqc" ? "HQC" : "FrodoKEM"} key`);
+  }
+  // The expanded FrodoKEM secret key embeds the public key after the 32-byte fallback secret.
+  if (
+    type === "frodokem" &&
+    publicKey.some((byte, index) => byte !== secretKey[32 + index])
+  ) {
+    throw new Error("FrodoKEM secret key does not match its public key");
   }
   return { variant: variant as string, keys: { publicKey, secretKey } };
 }
@@ -104,11 +116,15 @@ export class KemEncryptionKey extends AsymmetricEncryptionKey {
   static forRecipient(recipient: ExternalIdentity): KemEncryptionKey {
     const type = recipient.encryptionKeyType;
     const variant = recipient.encryptionKeyDetails?.variant;
-    // Existing ML-KEM contacts may omit variant metadata. HQC records pin it.
-    if (type === "hqc") {
+    // Existing ML-KEM contacts may omit variant metadata.
+    if (type !== "kyber") {
       kemProfile(type, variant);
       if (computeExternalFingerprint(recipient) !== recipient.fingerprint) {
-        throw new Error("Invalid HQC recipient fingerprint");
+        throw new Error(
+          `Invalid ${
+            type === "hqc" ? "HQC" : "FrodoKEM"
+          } recipient fingerprint`,
+        );
       }
     }
     return KemEncryptionKey.publicOnly(type, recipient.encryptionKey, variant);
@@ -141,7 +157,9 @@ export class KemEncryptionKey extends AsymmetricEncryptionKey {
     if (this.type === "hqc") {
       [kemCiphertext, sharedSecret] = requireExperimentalHqc().encap(publicKey);
     } else {
-      const result = mlKem(this.variant).encapsulate(publicKey);
+      const result = standardKem(this.type, this.variant).encapsulate(
+        publicKey,
+      );
       kemCiphertext = result.cipherText;
       sharedSecret = result.sharedSecret;
     }
@@ -173,7 +191,10 @@ export class KemEncryptionKey extends AsymmetricEncryptionKey {
     const secretKey = this.keys.secretKey;
     const sharedSecret = this.type === "hqc"
       ? requireExperimentalHqc().decap(kemCiphertext, secretKey)
-      : mlKem(this.variant).decapsulate(kemCiphertext, secretKey);
+      : standardKem(this.type, this.variant).decapsulate(
+        kemCiphertext,
+        secretKey,
+      );
     try {
       return new TextDecoder().decode(
         gcm(sharedSecret, nonce).decrypt(encrypted),

@@ -4,6 +4,7 @@ import { validateContact, validOpaqueResolutions } from "../../../common/Contact
  * Pure contact helpers (Deno/Jest-testable; no RNFS / network).
  */
 import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
+import {isEncryptionKeyType} from '../../../core/KemProfiles.ts';
 import {sha256Hex} from '../../../core/MessageHash.ts';
 
 export function getDetailValue(
@@ -132,7 +133,9 @@ export function normalizeServerIdentity(
   return {
     fingerprint,
     signingKeyType,
-    encryptionKeyType: body.encryptionKeyType === 'hqc' ? 'hqc' : 'kyber',
+    encryptionKeyType: isEncryptionKeyType(body.encryptionKeyType)
+      ? body.encryptionKeyType
+      : 'kyber',
     signingKey: String(body.signingKey ?? ''),
     encryptionKey: String(body.encryptionKey ?? ''),
     signingKeyDetails:

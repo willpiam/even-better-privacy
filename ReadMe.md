@@ -135,8 +135,8 @@ PUBLIC_BASE_URL=<base url of ebp key server>
 
 ## Supported Crypto-Systems
 
-EBP uses NIST post-quantum standards and offers experimental HQC-5 while
-standardization is pending. [NIST post-quantum cryptography project](https://csrc.nist.gov/projects/post-quantum-cryptography)
+EBP uses NIST post-quantum standards and ISO/IEC FrodoKEM, and offers
+experimental HQC-5 while standardization is pending. [NIST post-quantum cryptography project](https://csrc.nist.gov/projects/post-quantum-cryptography) · [ISO/IEC FrodoKEM specification](https://www.iso.org/standard/86890.html)
 
 ### Signing
 
@@ -152,15 +152,25 @@ standardization is pending. [NIST post-quantum cryptography project](https://csr
 ### Encrypting
 
 - ML-KEM (Kyber)
+- FrodoKEM
 - HQC-5 (experimental)
 
 | Name                      | Varient Used      | Public Key Size | Purpose |
 | ------------------------- | ----------------- | --------------- | ------- |
 | ML-KEM (Kyber)            | ML-KEM-1024       | 1,568 bytes     | KEM     |
+| FrodoKEM                  | FrodoKEM-1344-SHAKE | 21,520 bytes  | KEM     |
 | Experimental HQC         | HQC-5 v5.1        | 7,237 bytes     | KEM     |
 | SLH-DSA (SPHINCS+)        | SLH-DSA SHA2-256s | 64 bytes        | Auth    |
 | ML-DSA (Dilithium)        | ml_dsa87          | 2,592 bytes     | Auth    |
 | FN-DSA (Falcon) (Planned) | NA                | NA              | Auth    |
+
+#### FrodoKEM
+
+Select FrodoKEM when creating an identity, or use `ebp generate <name>
+--encryption frodokem --signing sphincs`. EBP supports the salted
+FrodoKEM-1344-SHAKE variant at security level 5. HD creation and recovery
+use the `dilithium-frodokem` and `sphincs-frodokem` profiles. Record the
+profile with the recovery path. [EBP-HD specification](docs/ebp-hd-spec.md)
 
 #### Experimental HQC
 
@@ -363,7 +373,7 @@ then run
 EBP fingerprints use:
 
 - a merkle root of the two public keys (signing leaf + encryption leaf)
-- bech32 encoding with signing-scheme specific HRPs
+- bech32 encoding with an HRP for the signing and encryption scheme pair
 
 We use a merkle tree of the two keys as a fingerprint because it allows the
 fingerprint to be verified without both keys. This could be useful in cases
@@ -373,6 +383,8 @@ Current prefixes:
 
 - `ebpdk1...` for Dilithium + Kyber identities
 - `ebpsk1...` for SPHINCS+ + Kyber identities
+- `ebpdf1...` for Dilithium + FrodoKEM identities
+- `ebpsf1...` for SPHINCS+ + FrodoKEM identities
 
 ## CLI
 

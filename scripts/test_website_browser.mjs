@@ -10,12 +10,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const site = resolve(root, "website");
 const fixture = spawnSync("python3", ["-c", `
 import json
-from ebp_core import Identity, HQC_5_V5_1, ML_DSA_44, ML_KEM_512, set_experimental_hqc_enabled, sha256
+from ebp_core import Identity, FRODOKEM_1344_SHAKE, HQC_5_V5_1, ML_DSA_44, ML_KEM_512, set_experimental_hqc_enabled, sha256
 message = "Browser interoperability check ☃"
 salt = "browser-test"
 set_experimental_hqc_enabled(True)
 fixtures = []
-for kem in (ML_KEM_512, HQC_5_V5_1):
+for kem in (ML_KEM_512, HQC_5_V5_1, FRODOKEM_1344_SHAKE):
     with Identity.from_variants(ML_DSA_44, kem) as signer:
         identity = signer.public_data()
         fixtures.append({"type": "ebp-signed-message", "version": 2,
