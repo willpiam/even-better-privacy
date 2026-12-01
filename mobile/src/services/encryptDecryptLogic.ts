@@ -1,12 +1,12 @@
 /**
  * Pure encrypt/decrypt helpers (Deno/Jest-testable; no RNFS / storage).
  */
-import {Identity} from '../../../core/Identity.ts';
-import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
+import {Identity} from '../ebpCore';
+import type {ExternalIdentity} from '../ebpCore';
 import {
   buildEncryptedMessagePayload,
   buildEncryptedSignedMessagePayload,
-} from '../../../core/Payloads.ts';
+} from '../ebpCore';
 
 export function normalizeFileUri(uri: string): string {
   return uri.startsWith('file://') ? uri.replace('file://', '') : uri;
@@ -72,12 +72,12 @@ export function isEncryptedSignedFileType(type: unknown): boolean {
   return type === 'ebp-encrypted-signed-file';
 }
 
-export function encryptMessageWithIdentity(params: {
+export async function encryptMessageWithIdentity(params: {
   message: string;
   recipient: ExternalIdentity;
   identity?: Identity;
   sign?: boolean;
-}): Record<string, unknown> {
+}): Promise<Record<string, unknown>> {
   if (!params.message) {
     throw new Error('Message is required');
   }
@@ -88,7 +88,7 @@ export function encryptMessageWithIdentity(params: {
     if (!params.identity) {
       throw new Error('Password is required when signing');
     }
-    const ciphertext = params.identity.signAndEncryptFor(
+    const ciphertext = await params.identity.signAndEncryptFor(
       params.message,
       params.recipient,
     );
@@ -99,26 +99,26 @@ export function encryptMessageWithIdentity(params: {
       senderIdentity: publicIdentityBlock(params.identity),
     }) as Record<string, unknown>;
   }
-  const ciphertext = Identity.EncryptFor(params.recipient, params.message);
+  const ciphertext = await Identity.EncryptFor(params.recipient, params.message);
   return buildEncryptedMessagePayload({
     recipientFingerprint: params.recipient.fingerprint,
     ciphertext,
   }) as Record<string, unknown>;
 }
 
-export function decryptMessageWithIdentity(params: {
+export async function decryptMessageWithIdentity(params: {
   identity: Identity;
   payload: Record<string, unknown>;
   sender?: ExternalIdentity | null;
-}): {
+}): Promise<{
   message: string;
   verified: boolean | null;
   verifyStatus: 'unsigned' | 'valid' | 'invalid';
-} {
+}> {
   const ciphertext = requireCiphertext(params.payload);
   if (isEncryptedMessageType(params.payload.type)) {
     return {
-      message: params.identity.encryptionKey.decrypt(ciphertext),
+      message: await params.identity.decrypt(ciphertext),
       verified: null,
       verifyStatus: 'unsigned',
     };
@@ -127,7 +127,7 @@ export function decryptMessageWithIdentity(params: {
     if (!params.sender) {
       throw new Error('Sender required to verify signature');
     }
-    const result = params.identity.decryptAndVerify(ciphertext, params.sender);
+    const result = await params.identity.decryptAndVerify(ciphertext, params.sender);
     return {
       message: result.message,
       verified: result.verified,

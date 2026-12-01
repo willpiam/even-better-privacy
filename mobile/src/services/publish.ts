@@ -54,7 +54,7 @@ export async function publishIdentity(params: {
   const fromState = null;
   const toState = computeStateHash(buildIdentityStateFromExternal(summary, {}));
   const transitionMessage = stableStringify({fromState, toState});
-  const stateSignature = identity.signMessage(transitionMessage);
+  const stateSignature = await identity.signMessage(transitionMessage);
 
   const payload = {
     signingKeyType: summary.signingKeyType,

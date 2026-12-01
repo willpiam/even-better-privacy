@@ -7,7 +7,7 @@ def reactNativeArchitectures() {
 }
 
 android {
-  namespace "com.mobile.ebppq"
+  namespace "com.mobile.ebpcore"
   ndkVersion rootProject.ext.ndkVersion
   compileSdk rootProject.ext.compileSdkVersion
 

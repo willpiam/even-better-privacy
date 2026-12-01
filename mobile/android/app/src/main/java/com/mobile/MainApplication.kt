@@ -6,7 +6,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
-import com.mobile.ebppq.EbpNativePqPackage
+import com.mobile.ebpcore.EbpNativeCorePackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -17,7 +17,7 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           add(AtomicFilePackage())
           add(ContactNfcPackage())
-          add(EbpNativePqPackage())
+          add(EbpNativeCorePackage())
           add(MailSocketPackage())
         },
     )

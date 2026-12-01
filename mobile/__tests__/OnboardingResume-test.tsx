@@ -29,7 +29,12 @@ jest.mock('../src/components/FoxArt', () => ({__esModule: true, default: () => n
 jest.mock('../src/hooks/useSecretPrompt', () => ({
   useSecretPrompt: () => ({secretPrompt: null, promptSecret: async () => 'identity-secret'}),
 }));
-jest.mock('../src/ebpCore', () => ({randomHex: () => 'abcd', validatePassword: () => ({ok: true})}));
+jest.mock('../src/ebpCore', () => ({
+  hdProfileForKeyTypes: jest.requireActual('../../core/HdPath').hdProfileForKeyTypes,
+  isExperimentalHqcEnabled: () => false,
+  randomHex: () => 'abcd',
+  validatePassword: () => ({ok: true}),
+}));
 jest.mock('../src/services/hd', () => ({createHdIdentity: jest.fn(), createHdMnemonic: jest.fn()}));
 jest.mock('../src/services/publish', () => ({publishIdentity: jest.fn(async () => {})}));
 jest.mock('../src/services/storage', () => ({getCurrentIdentity: jest.fn(), listIdentities: jest.fn(), readCurrentIdentityPublic: jest.fn(async () => null), setCurrentIdentity: jest.fn(), unlockIdentity: jest.fn()}));

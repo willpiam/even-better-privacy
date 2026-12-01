@@ -26,9 +26,9 @@ import {
 } from '../services/storage';
 import type {StoredIdentityMeta} from '../types';
 import {getMailTestMode, getServerUrl} from '../services/settings';
-import {isExperimentalHqcEnabled} from '../../../core/Hqc';
+import {isExperimentalHqcEnabled} from '../ebpCore';
 import {reconcilePendingSignups} from '../services/mail/reconcileSignup';
-import {PROTOCOL_VERSION} from '../../../core/version';
+import {PROTOCOL_VERSION} from '../ebpCore';
 import Screen from '../components/Screen';
 import AppButton from '../components/AppButton';
 import SectionTitle from '../components/SectionTitle';

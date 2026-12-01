@@ -1,10 +1,10 @@
 import {isValidAddress} from '../../../common/ComposeRecipients.ts';
-import {base64ToBytes, bytesToBase64} from '../../../core/Base64.ts';
-import {externalIdentityFromEmbeddedRecord} from '../../../core/EmbeddedIdentity.ts';
-import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
-import {hexToBytes, toHex} from '../../../core/Hex.ts';
-import type {IdentityPublicData} from '../../../core/Identity.ts';
-import {sha256Hex} from '../../../core/MessageHash.ts';
+import {base64ToBytes, bytesToBase64} from '../ebpCore';
+import {externalIdentityFromEmbeddedRecord} from '../ebpCore';
+import type {ExternalIdentity} from '../ebpCore';
+import {hexToBytes, toHex} from '../ebpCore';
+import type {IdentityPublicData} from '../ebpCore';
+import {sha256Hex} from '../ebpCore';
 
 type PublicKeys = Pick<
   ExternalIdentity,

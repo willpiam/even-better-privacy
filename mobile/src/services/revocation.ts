@@ -1,8 +1,22 @@
 import {normalizeServerUrl} from "../../../common/ServerPolicy.ts";
-import {FILE_FORMAT_VERSIONS} from "../../../core/version.ts";
-import { prepareDetailRevocation, prepareIdentityRevocation } from "../../../common/RevocationRetry";
+import {FILE_FORMAT_VERSIONS, type Identity} from '../ebpCore';
 import {loadIdentityForUse, mutateIdentityForUse} from './storage';
 import {getServerUrl} from './settings';
+
+/** Same retry rules as common/RevocationRetry.ts, for the async native Identity. */
+async function prepareIdentityRevocation(identity: Identity, reason?: string): Promise<string> {
+  return identity.revocationCertificate ?? identity.createIdentityRevocation(reason);
+}
+
+async function prepareDetailRevocation(
+  identity: Identity,
+  path: string,
+  reason?: string,
+): Promise<string> {
+  // A newly attached value needs a new revocation even if this path was revoked before.
+  const saved = identity.revokedDetails.get(path);
+  return !identity.details.has(path) && saved ? saved : identity.revokeDetail(path, reason);
+}
 
 function apiUrl(server: string, path: string): string {
   const base = normalizeServerUrl(server);
@@ -90,7 +104,7 @@ export async function generateEmergencyCert(params: {
     params.identityName,
     params.password,
   );
-  const certificate = identity.generateEmergencyRevocationCertificate();
+  const certificate = await identity.generateEmergencyRevocationCertificate();
   return {
     type: 'ebp-emergency-revocation-certificate',
     version: FILE_FORMAT_VERSIONS.emergencyRevocationCertificate,

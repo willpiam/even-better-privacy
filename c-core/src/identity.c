@@ -924,3 +924,57 @@ done:
     if (result) { wipe_json_strings(result); json_decref(result); }
     json_decref(norm); json_decref(payload); return ok;
 }
+int ebp_identity_create_detail_proof(ebp_identity *id, const uint8_t *path, size_t path_len,
+                                     const uint8_t *detail, size_t detail_len, int64_t timestamp, int advance_nonce,
+                                     uint8_t **proof, size_t *proof_len) {
+    json_t *nonce_value; json_int_t nonce; uint8_t *created=NULL; size_t created_len=0;
+    if (!proof || !proof_len) return 0;
+    *proof=NULL; *proof_len=0;
+    if (!ebp_identity_is_private(id) || (advance_nonce!=0 && advance_nonce!=1)) return 0;
+    nonce_value=json_object_get(id->public_data,"detailsNonce");
+    if (nonce_value && !ebp_json_is_safe_integer(nonce_value)) return 0;
+    nonce=nonce_value?ebp_json_safe_integer(nonce_value):0;
+    if (nonce<0 || nonce>=INT64_C(9007199254740991) ||
+        !ebp_detail_proof_create(id,path,path_len,detail,detail_len,(uint64_t)nonce,timestamp,&created,&created_len)) return 0;
+    if (advance_nonce && json_object_set_new(id->public_data,"detailsNonce",json_integer(nonce+1))!=0) {
+        free(created); return 0;
+    }
+    *proof=created; *proof_len=created_len; return 1;
+}
+int ebp_identity_remove_detail(ebp_identity *id, const uint8_t *path, size_t path_len) {
+    char *key; json_t *details; int ok=0;
+    if (!ebp_identity_is_private(id) || !(key=detail_key(path,path_len))) return 0;
+    details=json_object_get(id->public_data,"details");
+    if (json_is_object(details) && json_object_get(details,key)) ok=json_object_del(details,key)==0;
+    else ok=1;
+    free(key); return ok;
+}
+int ebp_identity_kem_encrypt(const ebp_identity *recipient, const uint8_t *plaintext, size_t plaintext_len,
+                             uint8_t **out, size_t *out_len) {
+    if (!out || !out_len) return 0;
+    *out=NULL; *out_len=0;
+    if (!recipient || !recipient->kem_pub || (!plaintext && plaintext_len)) return 0;
+    return ebp_kem_encrypt_variant(recipient->kem_algorithm,recipient->kem_pub,recipient->kem_pub_len,
+                                   plaintext,plaintext_len,out,out_len);
+}
+int ebp_identity_kem_decrypt(const ebp_identity *id, const uint8_t *ciphertext, size_t ciphertext_len,
+                             uint8_t **out, size_t *out_len) {
+    if (!out || !out_len) return 0;
+    *out=NULL; *out_len=0;
+    if (!ebp_identity_is_private(id) || !ciphertext) return 0;
+    return ebp_kem_decrypt_variant(id->kem_algorithm,id->kem_priv,id->kem_priv_len,ciphertext,ciphertext_len,out,out_len);
+}
+int ebp_identity_storage_unlocks(const uint8_t *data, size_t len, const uint8_t key[32]) {
+    json_error_t error; json_t *root=NULL,*pub,*version; const char *encoded;
+    uint8_t *cipher=NULL,*plain=NULL,*aad=NULL; size_t cipher_len=0,plain_len=0,aad_len=0; int ok=0;
+    if (!data || !len || !key) return 0;
+    root=json_loadb((const char *)data,len,JSON_REJECT_DUPLICATES|JSON_ALLOW_NUL,&error);
+    if (!json_is_object(root)) goto done;
+    version=json_object_get(root,"version"); pub=json_object_get(root,"public"); encoded=strfield(root,"encrypted");
+    if (!ebp_json_is_safe_integer(version) || !json_is_object(pub) || !encoded ||
+        !b64decode(encoded,&cipher,&cipher_len) || cipher_len < 45 || cipher[0] != 4 ||
+        !(aad=storage_aad(pub,(int)ebp_json_safe_integer(version),&aad_len))) goto done;
+    ok=ebp_aes_decrypt(key,cipher,cipher_len,aad,aad_len,&plain,&plain_len);
+done:
+    json_decref(root); free(cipher); free(aad); ebp_secure_free(plain,plain_len); return ok;
+}

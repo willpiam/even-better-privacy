@@ -13,7 +13,6 @@ jest.mock('../src/navigation/AppNavigator', () => {
   };
 });
 
-jest.mock('../src/components/MailCryptoHost', () => () => null);
 jest.mock('../src/services/mail/ebpMail', () => ({
   sendEbpMail: jest.fn(),
   sendPlainMail: jest.fn(),

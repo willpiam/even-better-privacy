@@ -2,10 +2,14 @@ import {disableBiometricUnlock} from './biometricUnlock';
 import {clearMailDataCache} from './mail/mailCache';
 import RNFS from 'react-native-fs';
 import {writeFileAtomic} from './atomicFile';
-import {DecryptionAuthError} from '../../../core/AES';
-import {AES, Identity, randomBytes} from '../ebpCore';
+import {
+  DecryptionAuthError,
+  Identity,
+  randomBytes,
+  readAesHeader,
+  type IdentityPublicData,
+} from '../ebpCore';
 import {deriveIdentityKey} from './argon2';
-import type {IdentityPublicData} from '../../../core/Identity';
 import type {AppState, SigningType, StoredIdentityMeta} from '../types';
 import {sameBytes} from './unlockSessionLogic';
 import {KeyedQueue} from '../../../common/KeyedQueue';
@@ -59,7 +63,7 @@ async function writeIdentityStorage(
   const salt = randomBytes(16);
   const key = await deriveIdentityKey(passwordBytes(password), salt);
   try {
-    const storageData = identity.toStorageFormatWithKey(key, salt);
+    const storageData = await identity.toStorageFormatWithKey(key, salt);
     await disableBiometricUnlock(name);
     await writeFileAtomic(path, storageData);
     return {storageData, key, salt};
@@ -192,10 +196,10 @@ export async function persistIdentity(params: {
 
 async function decryptIdentity(raw: string, password: string) {
   if (!password) throw new Error('Password is required');
-  const {salt} = AES.readHeader(parseEncryptedField(raw));
+  const {salt} = readAesHeader(parseEncryptedField(raw));
   const key = await deriveIdentityKey(passwordBytes(password), salt);
   try {
-    return {identity: Identity.fromStorageFormatWithKey(raw, key), key, salt};
+    return {identity: await Identity.fromStorageFormatWithKey(raw, key), key, salt};
   } catch (error) {
     key.fill(0);
     throw error;
@@ -250,6 +254,7 @@ export async function unlockIdentity(
     throw error;
   }
   const {key, salt} = decrypted;
+  await decrypted.identity.release();
   try {
     await cacheUnlockedIdentity(normalized, key, salt, isCurrent);
   } catch (error) {
@@ -287,7 +292,7 @@ export async function readUnlockedIdentityStorage(
   const raw = await RNFS.readFile(path, 'utf8');
   let salt: Uint8Array;
   try {
-    salt = AES.readHeader(parseEncryptedField(raw)).salt;
+    salt = readAesHeader(parseEncryptedField(raw)).salt;
   } catch {
     lockIdentitySession(normalized);
     throw new IdentitySessionStaleError();
@@ -303,7 +308,7 @@ export async function loadIdentityUnlocked(name: string): Promise<Identity> {
   const normalized = normalizeName(name);
   const {raw, key} = await readUnlockedIdentityStorage(name);
   try {
-    return Identity.fromStorageFormatWithKey(raw, key);
+    return await Identity.fromStorageFormatWithKey(raw, key);
   } catch {
     lockIdentitySession(normalized);
     throw new IdentitySessionStaleError();
@@ -321,7 +326,7 @@ export async function saveIdentityUnlocked(
     throw new IdentityLockedError();
   }
   await ensureAppDirs();
-  const storageData = identity.toStorageFormatWithKey(
+  const storageData = await identity.toStorageFormatWithKey(
     material.key,
     material.salt,
   );

@@ -1,5 +1,4 @@
 import {normalizeServerUrl} from "../../../common/ServerPolicy.ts";
-import {sha256Hex} from "../../../core/MessageHash.ts";
 import {writeFileAtomic} from "./atomicFile";
 import RNFS from 'react-native-fs';
 import {
@@ -9,6 +8,7 @@ import {
   getHierarchySignaturePayload,
   hexToString,
   parseStrictJson,
+  sha256Hex,
   validateHierarchyCertificateDraft,
   stableStringify,
   stringToHex,
@@ -130,7 +130,7 @@ export async function proposeHierarchy(params: {
     },
   );
   const payload = getHierarchySignaturePayload(cert);
-  const signature = identity.signMessage(payload, undefined, 'hierarchy');
+  const signature = await identity.signMessage(payload, undefined, 'hierarchy');
   if (proposerFingerprint === cert.masterFingerprint) {
     cert.masterSignature = signature;
   } else if (proposerFingerprint === cert.childFingerprint) {
@@ -266,7 +266,7 @@ export async function acceptProposal(params: {
     throw new Error('Invalid hierarchy certificate');
   }
   const payload = getHierarchySignaturePayload(certDraft as never);
-  const sig = identity.signMessage(payload, undefined, 'hierarchy');
+  const sig = await identity.signMessage(payload, undefined, 'hierarchy');
   if (myFingerprint === certDraft.masterFingerprint) {
     certDraft.masterSignature = sig;
   } else if (myFingerprint === certDraft.childFingerprint) {
@@ -341,7 +341,7 @@ export async function rejectProposal(params: {
     proposalId: proposal.id,
     timestamp,
   });
-  const signature = identity.signMessage(rejectMessage);
+  const signature = await identity.signMessage(rejectMessage);
   try {
     const res = await fetch(apiUrl(server, '/api/v1/hierarchy/reject'), {
       method: 'POST',

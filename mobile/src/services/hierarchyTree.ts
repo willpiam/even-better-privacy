@@ -2,8 +2,8 @@ import {
   decodeHierarchyCertificate,
   isHierarchyCertificateExpired,
   type SignedHierarchyCertificate,
-} from '../../../core/HierarchyCertificate.ts';
-import {stringToHex} from '../../../core/Hex.ts';
+} from '../ebpCore';
+import {stringToHex} from '../ebpCore';
 
 export type HierarchyTree = {
   fingerprint: string;

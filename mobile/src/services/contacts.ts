@@ -8,7 +8,7 @@ import {writeFileAtomic} from "./atomicFile";
 const contactUpdates = new KeyedQueue();
 import RNFS from 'react-native-fs';
 import type {ExternalIdentity} from '../ebpCore';
-import {sha256Hex} from '../../../core/MessageHash.ts';
+import {sha256Hex} from '../ebpCore';
 import {
   decideRecipientResolution,
   matchVerifiedEmailIdentities,
@@ -423,9 +423,9 @@ export async function requestVerifyEmail(params: {
   server?: string;
 }): Promise<unknown> {
   const server = params.server ?? (await getServerUrl());
-  const {result: authorization} = await mutateIdentityForUse(params.identityName, params.password, identity => {
+  const {result: authorization} = await mutateIdentityForUse(params.identityName, params.password, async identity => {
     if (identity.toFingerprint() !== params.fingerprint) throw new Error('Only the identity owner can request verification');
-    return identity.createDetailProof(EMAIL_VERIFY_REQUEST_PATH, verificationRequestDetail(params.path ?? 'email', params.detail));
+    return await identity.createDetailProof(EMAIL_VERIFY_REQUEST_PATH, verificationRequestDetail(params.path ?? 'email', params.detail));
   });
   const res = await fetch(apiUrl(server, '/api/v1/verify-email/request'), {
     method: 'POST',

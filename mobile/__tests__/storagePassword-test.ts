@@ -1,7 +1,8 @@
 import {sha256} from '@noble/hashes/sha2.js';
 import {Buffer} from 'buffer';
 import {NativeModules} from 'react-native';
-import {Identity} from '../../core/Identity';
+import {Identity as CoreIdentity} from '../../core/Identity';
+import {Identity} from '../src/ebpCore';
 import {
   persistIdentity,
   loadIdentity,
@@ -57,7 +58,7 @@ jest.mock('../src/services/mail/accountStore', () => ({
 
 describe('mobile identity storage passwords and mutations', () => {
   it('preserves the existing identity when atomic replacement fails', async () => {
-    const identity = new Identity('dilithium', 'kyber');
+    const identity = await Identity.create('dilithium', 'kyber');
     await persistIdentity({
       name: 'atomic',
       password: 'password',
@@ -79,12 +80,12 @@ describe('mobile identity storage passwords and mutations', () => {
     expect((await loadIdentityUnlocked('atomic')).details.size).toBe(0);
   });
   it('creates, loads, and unlocks with exact password bytes', async () => {
-    const identity = new Identity('dilithium', 'kyber');
+    const identity = await Identity.create('dilithium', 'kyber');
     const password = ' Exact-Password-42! ';
     await persistIdentity({name: 'exact', password, identity, overwrite: true});
     const raw = mockFiles.get('/documents/ebp/exact.identity.json')!;
     const key = sha256(Buffer.from(password, 'utf8'));
-    expect(Identity.fromStorageFormatWithKey(raw, key).toFingerprint()).toBe(
+    expect(CoreIdentity.fromStorageFormatWithKey(raw, key).toFingerprint()).toBe(
       identity.toFingerprint(),
     );
     expect((await loadIdentity('exact', password)).toFingerprint()).toBe(
@@ -99,7 +100,7 @@ describe('mobile identity storage passwords and mutations', () => {
   });
 
   it('never trims passwords and rejects older ciphertext before deriving a key', async () => {
-    const identity = new Identity('dilithium', 'kyber');
+    const identity = new CoreIdentity('dilithium', 'kyber');
     const password = ' Exact-Password-42! ';
     const key = sha256(Buffer.from(password.trim(), 'utf8'));
     const raw = identity.toStorageFormatWithKey(key, new Uint8Array(16));
@@ -124,7 +125,7 @@ describe('mobile identity storage passwords and mutations', () => {
   });
 
   it('preserves concurrent updates and releases the queue after a failed mutation', async () => {
-    const identity = new Identity('dilithium', 'kyber');
+    const identity = await Identity.create('dilithium', 'kyber');
     const password = 'Concurrent-Password-42';
     await persistIdentity({
       name: 'concurrent',
@@ -157,7 +158,7 @@ describe('mobile identity storage passwords and mutations', () => {
   it('caches the unlock session when persistIdentity is called with unlock: true', async () => {
     const {deriveIdentityKey} = require('../src/services/argon2');
     jest.mocked(deriveIdentityKey).mockClear();
-    const identity = new Identity('dilithium', 'kyber');
+    const identity = await Identity.create('dilithium', 'kyber');
     const password = 'Fresh-Signup-Password-42!';
     await persistIdentity({
       name: 'fresh-unlocked',

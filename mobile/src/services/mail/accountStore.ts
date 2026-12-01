@@ -2,9 +2,9 @@ import {KeyedQueue} from "../../../../common/KeyedQueue.ts";
 import {writeFileAtomic} from "../atomicFile";
 import {clearMailDataCache} from './mailCache';
 import RNFS from 'react-native-fs';
-import {gcm} from '@noble/ciphers/aes';
 import {randomBytes} from '../../ebpCore';
 import {bytesToBase64, base64ToBytes} from '../../ebpCore';
+import {aesGcmDecrypt, aesGcmEncrypt} from '../../nativeCore/symmetric';
 import {
   deriveMailSecretsKey,
   MAIL_SECRETS_KDF_ITERATIONS,
@@ -394,8 +394,7 @@ export async function encryptSecretsStore(
     MAIL_SECRETS_KDF_ITERATIONS,
   );
   const plaintext = new TextEncoder().encode(JSON.stringify(secrets));
-  const cipher = gcm(key, iv);
-  const ciphertext = cipher.encrypt(plaintext);
+  const ciphertext = await aesGcmEncrypt(key, iv, plaintext);
   return JSON.stringify({
     version: 1,
     algorithm: 'AES-GCM',
@@ -422,8 +421,11 @@ export async function decryptSecretsStore(
   const salt = base64ToBytes(envelope.salt);
   const iv = base64ToBytes(envelope.iv);
   const key = await deriveMailSecretsKey(pin, salt, envelope.iterations);
-  const cipher = gcm(key, iv);
-  const decrypted = cipher.decrypt(base64ToBytes(envelope.ciphertext));
+  const decrypted = await aesGcmDecrypt(
+    key,
+    iv,
+    base64ToBytes(envelope.ciphertext),
+  );
   return JSON.parse(new TextDecoder().decode(decrypted)) as Record<
     string,
     MailAuthSecrets

@@ -2,7 +2,7 @@
 title: "EBP Mobile Component"
 type: component
 status: active
-last_updated: 2026-11-10
+last_updated: 2026-12-01
 source_count: 7
 tags:
   - component
@@ -37,7 +37,12 @@ Mail is the messaging surface. The Chat tab was removed on 2026-11-10. See [[ana
 ## Architecture
 
 - **React Native** with TypeScript (`.tsx` / `.ts` files).
-- Imports shared crypto/wire helpers from `core/` via `mobile/src/ebpCore.ts` (payload parsing, sender resolution, file payload builders, password policy).
+- **Android crypto runs in `c-core`** (2026-12-01). `mobile/android/ebp-core/` builds `libebp_core.so` (all `c-core` sources, vendored Jansson/Ryu/HQC/FrodoKEM/utf8proc, Prefab OpenSSL 3.6 with OpenSSL Argon2id). One JNI entry point takes JSON ops; private keys stay in native memory behind opaque identity handles (32-slot LRU, 30-minute idle TTL). Heavy ops run on a 2-thread native executor and resolve Promises.
+- `mobile/src/ebpCore.ts` is the only app entry for EBP crypto. It re-exports the async `Identity` facade in `mobile/src/nativeCore/` plus pure wire helpers from `core/` (payload parsing, fingerprints, canonical JSON). Peer verification lives in `mobile/src/services/peerVerificationCore.ts`.
+- `mobile/metro.config.js` blocks the TypeScript crypto modules (`core/Identity`, `Sphincs`, `Dilithium`, `Kyber`, `Kem`, `FrodoKem`, `Hqc`, `AES`, `MultiRecipientCipher`, `Hd`, `Mnemonic`, `NativePq`, `PeerVerification`), `@noble/post-quantum`, `@noble/ciphers` and `@webpqc/hqc` from the app bundle. Those packages are dev-only for Jest.
+- Mail encryption calls the native facade directly. The earlier WebView mail-crypto runtime (`MailCryptoHost`, `mailCryptoBundle.js`) was removed.
+- Jest maps `nativeCore/ebpNativeCoreModule` to `mobile/jest/ebpNativeCoreReference.ts`, which answers the same JSON ops with TypeScript `core/`.
+- iOS is not wired to `c-core`.
 - App-local storage under `DocumentDirectory/ebp/` (not `~/.ebp/`); see [[analysis-gui-mobile-parity-deltas]].
 - Contact normalization (`mobile/src/services/contacts.ts`) strips revoked details from server responses ([[analysis-sync-revoked-details-bug]]).
 - Compose resolves To addresses against saved contacts first, then the key

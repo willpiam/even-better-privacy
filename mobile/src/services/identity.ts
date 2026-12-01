@@ -1,6 +1,9 @@
-import {Identity, validatePassword} from '../ebpCore';
-import type {EncryptionKeyOptions} from '../../../core/Keys';
-import {isExperimentalHqcEnabled} from '../../../core/Hqc';
+import {
+  Identity,
+  isExperimentalHqcEnabled,
+  validatePassword,
+  type EncryptionKeyOptions,
+} from '../ebpCore';
 import {hasNoLatticesKeyTypes, NO_LATTICES_IDENTITY_REQUIRED} from '../../../common/NoLattices';
 import type {SigningType, StoredIdentityMeta} from '../types';
 import {getEnforcePasswordPolicy} from './settings';
@@ -62,11 +65,15 @@ export async function createRandomIdentity(params: {
     throw new Error(passwordCheck.reason);
   }
 
-  const identity = new Identity(signingType, encryptionType);
-  return persistIdentity({
-    name: params.name,
-    password: params.password,
-    identity,
-    overwrite: params.overwrite,
-  });
+  const identity = await Identity.create(signingType, encryptionType);
+  try {
+    return await persistIdentity({
+      name: params.name,
+      password: params.password,
+      identity,
+      overwrite: params.overwrite,
+    });
+  } finally {
+    await identity.release();
+  }
 }

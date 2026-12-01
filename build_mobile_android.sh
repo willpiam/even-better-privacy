@@ -128,7 +128,6 @@ else
   [[ -d node_modules ]] || die "node_modules missing; run without --skip-npm"
 fi
 
-npm run build:mail-crypto
 cd "${ANDROID_DIR}"
 
 echo "Building assembleRelease (embeds JS bundle; no Metro required at runtime)…"

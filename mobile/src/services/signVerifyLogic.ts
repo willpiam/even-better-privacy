@@ -3,14 +3,14 @@
  * Mobile UI wrappers in signVerify.ts load identities then call these.
  */
 import {sha256} from '@noble/hashes/sha2';
-import {Identity} from '../../../core/Identity.ts';
-import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
-import {toHex} from '../../../core/Hex.ts';
-import {randomHex, buildFileSignMessage} from '../../../core/CryptoUtils.ts';
+import {Identity} from '../ebpCore';
+import type {ExternalIdentity} from '../ebpCore';
+import {toHex} from '../ebpCore';
+import {randomHex, buildFileSignMessage} from '../ebpCore';
 import {
   buildDetachedSignaturePayload,
   buildSignedMessagePayload,
-} from '../../../core/Payloads.ts';
+} from '../ebpCore';
 
 export type SignMessageOptions = {
   detached?: boolean;
@@ -28,16 +28,16 @@ export function resolveSignSalt(options?: SignMessageOptions): string {
   return options?.salt ?? (includeSalt ? randomHex(16) : '');
 }
 
-export function signMessageWithIdentity(
+export async function signMessageWithIdentity(
   identity: Identity,
   message: string,
   options?: SignMessageOptions,
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   if (!message) {
     throw new Error('Message is required');
   }
   const salt = resolveSignSalt(options);
-  const signature = identity.signMessage(message, salt);
+  const signature = await identity.signMessage(message, salt);
   const messageHash = hashTextSha256Hex(message);
   const summary = identity.summary;
   const identityPayload = options?.includeIdentity
@@ -70,11 +70,11 @@ export function signMessageWithIdentity(
   }) as Record<string, unknown>;
 }
 
-export function verifyMessagePayload(params: {
+export async function verifyMessagePayload(params: {
   payload: Record<string, unknown>;
   message?: string;
   publicIdentity: ExternalIdentity;
-}): {verified: boolean} {
+}): Promise<{verified: boolean}> {
   const payload = params.payload;
   let message = '';
   let messageHash = '';
@@ -102,7 +102,7 @@ export function verifyMessagePayload(params: {
   if (!params.publicIdentity.signingKey) {
     throw new Error('public identity missing signing key');
   }
-  const verified = Identity.VerifySignature(
+  const verified = await Identity.VerifySignature(
     params.publicIdentity,
     message,
     signature,
@@ -115,18 +115,18 @@ export function resolveFileSignSalt(includeSalt?: boolean): string {
   return includeSalt === false ? '' : randomHex(16);
 }
 
-export function signFileBytesWithIdentity(params: {
+export async function signFileBytesWithIdentity(params: {
   identity: Identity;
   fileBytes: Uint8Array;
   fileName: string;
   contextMessage?: string;
   includeSalt?: boolean;
-}): {
+}): Promise<{
   payload: Record<string, unknown>;
   fileHash: string;
   signedMessage: string;
   salt: string;
-} {
+}> {
   const fileHash = toHex(sha256(params.fileBytes));
   const salt = resolveFileSignSalt(params.includeSalt);
   const signedMessage = buildFileSignMessage(
@@ -134,7 +134,7 @@ export function signFileBytesWithIdentity(params: {
     salt,
     params.contextMessage ?? '',
   );
-  const signature = params.identity.signMessage(signedMessage);
+  const signature = await params.identity.signMessage(signedMessage);
   const payload = {
     type: 'ebp-signed-file',
     fingerprint: params.identity.toFingerprint(),

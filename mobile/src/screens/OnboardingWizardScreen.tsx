@@ -11,9 +11,9 @@ import IdentityAlgorithmPicker, {KEM_SCHEME_LABELS, SIGNATURE_SCHEME_LABELS} fro
 import SegmentedControl from '../components/SegmentedControl';
 import {MAILBOX_PUBLICATION_NOTICE_VERSION, type EmailPublication} from '../../../common/EmailDetails';
 import {isExperimentalFingerprint, NO_LATTICES_MAIL_MODE} from '../../../common/NoLattices';
-import {hdProfileForKeyTypes} from '../../../core/HdPath';
-import {isExperimentalHqcEnabled} from '../../../core/Hqc';
-import type {EncryptionKeyOptions, SigningKeyOptions} from '../../../core/Keys';
+import {hdProfileForKeyTypes} from '../ebpCore';
+import {isExperimentalHqcEnabled} from '../ebpCore';
+import type {EncryptionKeyOptions, SigningKeyOptions} from '../ebpCore';
 import Card from '../components/Card';
 import StatusBanner from '../components/StatusBanner';
 import {randomHex, validatePassword} from '../ebpCore';

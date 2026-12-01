@@ -7,9 +7,12 @@ import TextField from '../src/components/TextField';
 import {getMailTestMode} from '../src/services/settings';
 import {publishIdentity} from '../src/services/publish';
 import {unlockIdentity} from '../src/services/storage';
-import {randomHex, validatePassword} from '../src/ebpCore';
+import {
+  isExperimentalHqcEnabled,
+  randomHex,
+  validatePassword,
+} from '../src/ebpCore';
 import {createHdIdentity, createHdMnemonic} from '../src/services/hd';
-import {isExperimentalHqcEnabled} from '../../core/Hqc';
 import {NO_LATTICES_MAIL_MODE} from '../../common/NoLattices';
 import {
   checkEbpUsername,
@@ -45,10 +48,10 @@ jest.mock('../src/components/FoxArt', () => ({
 }));
 jest.mock('@react-native-clipboard/clipboard', () => ({setString: jest.fn()}));
 jest.mock('react-native-share', () => ({open: jest.fn()}));
-jest.mock('../../core/Hqc', () => ({
-  isExperimentalHqcEnabled: jest.fn(() => false),
-}));
 jest.mock('../src/ebpCore', () => ({
+  hdProfileForKeyTypes: jest.requireActual('../../core/HdPath')
+    .hdProfileForKeyTypes,
+  isExperimentalHqcEnabled: jest.fn(() => false),
   randomHex: jest.fn(),
   validatePassword: jest.fn(),
 }));

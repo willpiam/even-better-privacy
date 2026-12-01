@@ -7,7 +7,7 @@ jest.mock('../src/services/mail/accountStore', () => ({resolveSelectedAccount:je
 jest.mock('../src/services/mail/imap', () => ({appendSentCopy:jest.fn(async()=>true)}));
 jest.mock('../src/services/mail/mailData', () => ({loadMailMessage:jest.fn()}));
 jest.mock('../src/services/mail/smtp', () => ({sendMimeMessage:jest.fn(async()=>{})}));
-import {Identity} from '../../core/Identity';
+import {Identity} from '../src/ebpCore';
 import {parseEbpPayloadInput} from '../../core/PayloadInput';
 import {loadIdentityForUse} from '../src/services/storage';
 import {loadContact} from '../src/services/contacts';
@@ -19,7 +19,7 @@ import {sendMimeMessage} from '../src/services/mail/smtp';
 import {parseMimeMessage} from '../src/services/mail/mime';
 
 test.each([[false,false],[false,true],[true,false],[true,true]])('include keys=%s controls serialized EBP keys for same recipient=%s', async (include,sameRecipient) => {
-  const sender=new Identity('dilithium','kyber');const recipient=sameRecipient?sender:new Identity('dilithium','kyber');
+  const sender=await Identity.create('dilithium','kyber');const recipient=sameRecipient?sender:await Identity.create('dilithium','kyber');
   jest.mocked(loadIdentityForUse).mockResolvedValue(sender);
   jest.mocked(loadContact).mockResolvedValue(recipient.summary);
   jest.mocked(getMailIncludePublicKeys).mockResolvedValue(include);

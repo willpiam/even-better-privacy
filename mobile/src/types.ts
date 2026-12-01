@@ -1,4 +1,4 @@
-import type {EncryptionKeyOptions} from '../../core/Keys';
+import type {EncryptionKeyOptions} from './ebpCore';
 
 export type SigningType = 'dilithium' | 'sphincs';
 

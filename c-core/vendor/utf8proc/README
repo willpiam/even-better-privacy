@@ -1,0 +1,6 @@
+utf8proc 2.10.0, Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, et al.
+https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.10.0.tar.gz
+SHA-256 of the release archive: 6f4f1b639daa6dca9f80bc5db1233e9cbaa31a67790887106160b33ef743f136
+utf8proc.c, utf8proc.h and utf8proc_data.c are unmodified. Android builds compile
+them in; desktop builds link the system libutf8proc.
+Licensed under MIT and the Unicode data license; see LICENSE.md.

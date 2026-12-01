@@ -37,7 +37,8 @@ int ebp_aes_decrypt(const uint8_t key[32], const uint8_t *blob, size_t blob_len,
                     const uint8_t *aad, size_t aad_len,
                     uint8_t **out, size_t *out_len);
 /* Current purpose-separated signature envelope for a UTF-8 message. */
-enum ebp_signature_purpose { EBP_MESSAGE = 1, EBP_DETAIL_PROOF = 2, EBP_REVOCATION = 3, EBP_HIERARCHY = 4 };
+enum ebp_signature_purpose { EBP_MESSAGE = 1, EBP_DETAIL_PROOF = 2, EBP_REVOCATION = 3, EBP_HIERARCHY = 4,
+                             EBP_PEER_VERIFICATION = 5 };
 enum ebp_verify_status {
     EBP_VERIFY_OK=0, EBP_VERIFY_INVALID_ENCODING=1, EBP_VERIFY_UNSUPPORTED_VERSION=2,
     EBP_VERIFY_MISMATCH=3, EBP_VERIFY_INVALID_NONCE=4, EBP_VERIFY_INVALID_TIMESTAMP=5,
@@ -228,6 +229,19 @@ int ebp_hierarchy_decode_draft(const uint8_t *hex, size_t hex_len, uint8_t **jso
 int ebp_identity_revoke(ebp_identity *identity, int type, const uint8_t *target, size_t target_len,
                         const uint8_t *reason, size_t reason_len, int64_t timestamp,
                         uint8_t **certificate_hex, size_t *certificate_len);
+/* Sign a detail proof at the current detailsNonce; advance_nonce=1 also consumes that nonce. */
+int ebp_identity_create_detail_proof(ebp_identity *identity, const uint8_t *path, size_t path_len,
+                                     const uint8_t *detail, size_t detail_len, int64_t timestamp, int advance_nonce,
+                                     uint8_t **proof_hex, size_t *proof_len);
+/* Drop a detail from the public snapshot without creating a revocation certificate. */
+int ebp_identity_remove_detail(ebp_identity *identity, const uint8_t *path, size_t path_len);
+/* Unsigned KEM encryption for the identity's encryption key (ciphertext layout of ebp_kem_encrypt_variant). */
+int ebp_identity_kem_encrypt(const ebp_identity *recipient, const uint8_t *plaintext, size_t plaintext_len,
+                             uint8_t **out, size_t *out_len);
+int ebp_identity_kem_decrypt(const ebp_identity *identity, const uint8_t *ciphertext, size_t ciphertext_len,
+                             uint8_t **out, size_t *out_len);
+/* Returns 1 when key authenticates the storage ciphertext, independent of private key validation. */
+int ebp_identity_storage_unlocks(const uint8_t *storage, size_t storage_len, const uint8_t key[32]);
 int ebp_identity_is_revoked(const ebp_identity *identity);
 int ebp_identity_is_detail_revoked(const ebp_identity *identity, const uint8_t *path, size_t path_len);
 /* Decode a stored revocation certificate without verifying its signature.

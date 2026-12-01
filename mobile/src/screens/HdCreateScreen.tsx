@@ -16,9 +16,9 @@ import {
 } from '../services/mail/ebpSignup';
 import {managedMailboxRestoreHint} from '../services/mail/ebpSignupLogic';
 import type {HdChange} from '../ebpCore';
-import {hdProfileForKeyTypes} from '../../../core/HdPath';
-import type {EncryptionKeyOptions, SigningKeyOptions} from '../../../core/Keys';
-import {isExperimentalHqcEnabled} from '../../../core/Hqc';
+import {hdProfileForKeyTypes} from '../ebpCore';
+import type {EncryptionKeyOptions, SigningKeyOptions} from '../ebpCore';
+import {isExperimentalHqcEnabled} from '../ebpCore';
 import {isExperimentalFingerprint} from '../../../common/NoLattices';
 
 async function managedMailboxHint(fingerprint: string): Promise<string> {

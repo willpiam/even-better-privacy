@@ -1,4 +1,4 @@
-import {Identity} from '../../core/Identity';
+import {Identity} from '../src/ebpCore';
 import {signMessageWithIdentity} from '../src/services/signVerifyLogic';
 import {verifyMessage} from '../src/services/signVerify';
 import {loadContact} from '../src/services/contacts';
@@ -8,8 +8,8 @@ jest.mock('../src/services/storage', () => ({}));
 jest.mock('../src/services/contacts', () => ({loadContact: jest.fn()}));
 
 let identity: Identity;
-beforeAll(() => {
-  identity = new Identity('dilithium', 'kyber');
+beforeAll(async () => {
+  identity = await Identity.create('dilithium', 'kyber');
 });
 beforeEach(() => {
   jest.mocked(loadContact).mockReset();
@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 
 it('verifies attached payloads with embedded keys without loading contacts', async () => {
-  const payload = signMessageWithIdentity(identity, 'embedded sender', {
+  const payload = await signMessageWithIdentity(identity, 'embedded sender', {
     includeIdentity: true,
   });
   expect(await verifyMessage({payload})).toEqual({verified: true});
@@ -29,7 +29,7 @@ it('verifies attached payloads with embedded keys without loading contacts', asy
 
 it('resolves saved contacts and explicit public keys for detached signatures', async () => {
   const message = 'detached sender';
-  const payload = signMessageWithIdentity(identity, message, {detached: true});
+  const payload = await signMessageWithIdentity(identity, message, {detached: true});
   expect(await verifyMessage({payload, message, sender: 'saved'})).toEqual({
     verified: true,
   });
@@ -45,7 +45,7 @@ it('rejects unsupported payloads and missing signing keys through the shared ver
   await expect(verifyMessage({payload: {type: 'unknown'}})).rejects.toThrow(
     'Unsupported payload type',
   );
-  const payload = signMessageWithIdentity(identity, 'message');
+  const payload = await signMessageWithIdentity(identity, 'message');
   await expect(
     verifyMessage({
       payload,

@@ -59,9 +59,6 @@ buck-out/
 # Bundle artifact
 *.jsbundle
 
-# esbuild output for the mail WebView. npm run build:mail-crypto regenerates it.
-src/services/mail/mailCryptoBundle.js
-
 # Ruby / CocoaPods
 /ios/Pods/
 /vendor/bundle/

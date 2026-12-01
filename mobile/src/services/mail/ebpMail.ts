@@ -1,6 +1,6 @@
 import {encryptMailBody} from './mailCrypto';
 import type {MailCryptoRequest, MailCryptoResult} from './mailCryptoTypes';
-import {parseEbpPayloadInput} from '../../ebpCore';
+import {parseEbpPayloadInput, type ExternalIdentity} from '../../ebpCore';
 import {decryptMessage} from '../encryptDecrypt';
 import {listContacts, loadContact} from '../contacts';
 import {loadIdentityForUse} from '../storage';
@@ -96,8 +96,9 @@ export async function sendEbpMail(
         sign: params.sign ?? true,
         includePublicKeys,
       })
-    : encryptMailBody(
-        await loadIdentityForUse(params.identityName, params.password),
+    : await encryptWithStoredIdentity(
+        params.identityName,
+        params.password,
         loaded,
         params.message,
         params.sign ?? true,
@@ -134,6 +135,22 @@ export async function sendEbpMail(
     params.identityName,
     resolved.account.id,
   );
+}
+
+async function encryptWithStoredIdentity(
+  identityName: string,
+  password: string | undefined,
+  contacts: ExternalIdentity[],
+  message: string,
+  sign: boolean,
+  includePublicKeys: boolean,
+): Promise<MailCryptoResult> {
+  const identity = await loadIdentityForUse(identityName, password);
+  try {
+    return await encryptMailBody(identity, contacts, message, sign, includePublicKeys);
+  } finally {
+    await identity.release();
+  }
 }
 
 async function saveSentCopy(

@@ -9,11 +9,15 @@ jest.mock('../src/services/settings', () => ({
 }));
 
 jest.mock('../src/ebpCore', () => ({
-  Identity: jest.fn().mockImplementation((signingType: string) => ({
-    signingKeyType: signingType,
-    encryptionKeyType: 'kyber',
-    toFingerprint: () => `fp-${signingType}`,
-  })),
+  Identity: {
+    create: jest.fn(async (signingType: string) => ({
+      signingKeyType: signingType,
+      encryptionKeyType: 'kyber',
+      toFingerprint: () => `fp-${signingType}`,
+      release: async () => {},
+    })),
+  },
+  isExperimentalHqcEnabled: () => false,
   validatePassword: jest.fn((password: string) =>
     password.trim()
       ? {ok: true, suggestions: []}

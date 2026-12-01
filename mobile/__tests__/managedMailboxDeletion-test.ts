@@ -20,8 +20,8 @@ const server = 'https://example.test';
 test.each([address, 'replacement@pqpost.com'])(
   'hosted deletion removes only the matching local claim when the identity has %s',
   async currentAddress => {
-    const identity = new Identity('dilithium', 'kyber');
-    identity.attachDetail('email', currentAddress);
+    const identity = await Identity.create('dilithium', 'kyber');
+    await identity.attachDetail('email', currentAddress);
     jest.mocked(loadIdentityUnlocked).mockResolvedValue(identity);
     jest.mocked(mutateIdentityForUse).mockImplementation(
       async (_name, _password, mutate) => ({identity, result: await mutate(identity)}),
@@ -39,7 +39,7 @@ test.each([address, 'replacement@pqpost.com'])(
         confirm: address,
       });
       expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({email: address});
-      expect(identity.getDetail('email')).toBe(currentAddress === address ? null : currentAddress);
+      expect(await identity.getDetail('email')).toBe(currentAddress === address ? null : currentAddress);
       expect(deleteMailAccount).toHaveBeenLastCalledWith('Owner', 'hosted');
     } finally {
       fetchMock.mockRestore();

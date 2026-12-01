@@ -11,8 +11,3 @@ export type MailCryptoResult = {
   fingerprint: string;
   shortFingerprint: string;
 };
-export type MailCryptoInput = Omit<MailCryptoRequest, 'identityName'> & {
-  raw: string;
-  key: number[];
-  experimentalHqc?: boolean;
-};

@@ -15,6 +15,7 @@ int ebp_message_envelope(int purpose, const uint8_t *message, size_t len, const 
         case EBP_DETAIL_PROOF: prefix = "ebp::detail-proof::v2::"; break;
         case EBP_REVOCATION: prefix = "ebp::revocation::v2::"; break;
         case EBP_HIERARCHY: prefix = "ebp::hierarchy::v2::"; break;
+        case EBP_PEER_VERIFICATION: prefix = "ebp::peer-verification::v1::"; break;
         default: return 0;
     }
     plen = strlen(prefix);

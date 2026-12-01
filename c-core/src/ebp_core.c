@@ -2,9 +2,14 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef EBP_OPENSSL_ARGON2
 #include <argon2.h>
+#endif
+#include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/kdf.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 #if OPENSSL_VERSION_NUMBER < 0x30500000L
@@ -23,10 +28,32 @@ int ebp_random_hex(size_t byte_len, uint8_t **out, size_t *out_len) {
 }
 int ebp_derive_storage_key(const uint8_t *password, size_t password_len,
                            const uint8_t salt[16], uint8_t out[32]) {
-    int rc;
     if ((!password && password_len) || !salt || !out) return 0;
-    rc = argon2id_hash_raw(3, 65536, 1, password, password_len, salt, 16, out, 32);
-    if (rc != ARGON2_OK) { OPENSSL_cleanse(out, 32); return 0; }
+#ifdef EBP_OPENSSL_ARGON2
+    {
+        EVP_KDF *kdf = EVP_KDF_fetch(NULL, "ARGON2ID", NULL);
+        EVP_KDF_CTX *ctx = kdf ? EVP_KDF_CTX_new(kdf) : NULL;
+        uint32_t iter = 3, memcost = 65536, lanes = 1, threads = 1, version = 0x13;
+        static const uint8_t empty = 0;
+        OSSL_PARAM params[] = {
+            OSSL_PARAM_octet_string(OSSL_KDF_PARAM_PASSWORD, (void *)(password_len ? password : &empty), password_len),
+            OSSL_PARAM_octet_string(OSSL_KDF_PARAM_SALT, (void *)salt, 16),
+            OSSL_PARAM_uint32(OSSL_KDF_PARAM_ITER, &iter),
+            OSSL_PARAM_uint32(OSSL_KDF_PARAM_ARGON2_MEMCOST, &memcost),
+            OSSL_PARAM_uint32(OSSL_KDF_PARAM_ARGON2_LANES, &lanes),
+            OSSL_PARAM_uint32(OSSL_KDF_PARAM_THREADS, &threads),
+            OSSL_PARAM_uint32(OSSL_KDF_PARAM_ARGON2_VERSION, &version),
+            OSSL_PARAM_END
+        };
+        int ok = ctx && EVP_KDF_derive(ctx, out, 32, params) == 1;
+        EVP_KDF_CTX_free(ctx); EVP_KDF_free(kdf);
+        if (!ok) { OPENSSL_cleanse(out, 32); return 0; }
+    }
+#else
+    if (argon2id_hash_raw(3, 65536, 1, password, password_len, salt, 16, out, 32) != ARGON2_OK) {
+        OPENSSL_cleanse(out, 32); return 0;
+    }
+#endif
     return 1;
 }
 int ebp_sha256(const uint8_t *data, size_t len, uint8_t out[32]) {

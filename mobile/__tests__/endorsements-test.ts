@@ -31,13 +31,13 @@ jest.mock('../src/services/storage', () => ({
   loadIdentityForUse: jest.fn(),
 }));
 
-import {Identity} from '../../core/Identity';
+import {Identity} from '../src/ebpCore';
 import {
   createVerificationOffer,
   signVerificationProof,
   VERIFICATION_SESSION_MS,
   withdrawEndorsement,
-} from '../../core/PeerVerification';
+} from '../src/services/peerVerificationCore';
 import {importScannedContact, listContacts} from '../src/services/contacts';
 import {
   createPeerProof,
@@ -47,11 +47,18 @@ import {
 } from '../src/services/endorsements';
 import {loadIdentityForUse} from '../src/services/storage';
 
-const alice = new Identity('dilithium', 'kyber');
-const bob = new Identity('dilithium', 'kyber');
-const offer = createVerificationOffer(alice.summary, 'Alice');
-const peer = createVerificationOffer(bob.summary, 'Bob');
-const proof = signVerificationProof(bob, peer, offer);
+let alice: Identity;
+let offer: ReturnType<typeof createVerificationOffer>;
+let peer: ReturnType<typeof createVerificationOffer>;
+let proof: Awaited<ReturnType<typeof signVerificationProof>>;
+
+beforeAll(async () => {
+  alice = await Identity.create('dilithium', 'kyber');
+  const bob = await Identity.create('dilithium', 'kyber');
+  offer = createVerificationOffer(alice.summary, 'Alice');
+  peer = createVerificationOffer(bob.summary, 'Bob');
+  proof = await signVerificationProof(bob, peer, offer);
+});
 
 beforeEach(() => {
   mockFiles.clear();
@@ -65,7 +72,7 @@ test('saved endorsements only attach to the fingerprint that was checked', async
   await savePeerEndorsement(local, peer, proof, 'Bob');
   expect(importScannedContact).toHaveBeenCalledWith(peer.identity, 'Bob');
   expect(await listEndorsements(peer.identity.fingerprint)).toHaveLength(1);
-  const replacement = new Identity('dilithium', 'kyber').summary;
+  const replacement = (await Identity.create('dilithium', 'kyber')).summary;
   expect(await listEndorsements(replacement.fingerprint)).toHaveLength(0);
 });
 
@@ -73,7 +80,7 @@ test('an imported signed withdrawal survives reimport and concurrent delivery of
   const local = {identityName: 'alice', offer, startedAt: Date.now()};
   await savePeerEndorsement(local, peer, proof, 'Bob');
   const [bundle] = await listEndorsements();
-  const withdrawn = withdrawEndorsement(alice, bundle);
+  const withdrawn = await withdrawEndorsement(alice, bundle);
   const original = JSON.stringify(bundle);
   await Promise.all([
     importEndorsement(JSON.stringify(withdrawn)),

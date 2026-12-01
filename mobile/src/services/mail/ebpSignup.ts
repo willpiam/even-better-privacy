@@ -8,7 +8,7 @@ import {
   NO_LATTICES_MAIL_MODE,
   TEST_MAIL_DOMAIN,
 } from '../../../../common/NoLattices';
-import {requireExperimentalHqc} from '../../../../core/Hqc';
+import {requireExperimentalHqc} from '../../ebpCore';
 import {completeMailboxSignup} from './pendingSignup';
 import {
   Identity,
@@ -178,15 +178,13 @@ async function signedPaymentProof(
   detail: string,
   domain?: string,
 ): Promise<{fingerprint: string; proof: string}> {
-  const {result} = await mutateIdentityForUse(identityName, password, identity => {
+  const {result} = await mutateIdentityForUse(identityName, password, async identity => {
     if (domain !== undefined && identity.encryptionKeyType === 'hqc') {
       requireExperimentalHqc();
       if (domain !== TEST_MAIL_DOMAIN) throw new Error(HQC_TEST_DOMAIN_REQUIRED);
     }
-    identity.attachDetail(path, detail);
-    const proof = identity.details.get(path)?.[1];
+    const proof = await identity.createDetailProof(path, detail);
     if (!proof) throw new Error('Failed to sign payment authorization');
-    identity.details.delete(path);
     return {fingerprint: identity.toFingerprint(), proof};
   });
   return result;
@@ -378,10 +376,10 @@ export async function signupEbpMailbox(params: {
         if (!config.noLattices) throw new Error('The key server must offer HQC addresses at test.pqpost.com.');
       }
       if (config.noLattices && !experimental) throw new Error(HQC_IDENTITY_REQUIRED);
-      if (params.emailPublication === 'opaque' && emailDetailMatches('email', identity.getDetail('email'), email)) {
-        identity.details.delete('email');
+      if (params.emailPublication === 'opaque' && emailDetailMatches('email', await identity.getDetail('email'), email)) {
+        await identity.removeDetail('email');
       }
-      identity.attachDetail(path, detail);
+      await identity.attachDetail(path, detail);
       const entry = identity.details.get(path);
       if (!entry) {
         throw new Error('Failed to sign email detail');
@@ -436,19 +434,17 @@ async function openIdentity(name: string, password: string): Promise<Identity> {
   return loadIdentityUnlocked(name);
 }
 
-/** Sign on a copy so the saved identity's `detailsNonce` is not consumed. */
-function signThrowawayDetail(
+/** Sign without advancing the saved identity's `detailsNonce`. */
+async function signThrowawayDetail(
   identity: Identity,
   path: string,
   detail: string,
-): string {
-  const signer = Identity.fromJSON(identity.toJSON());
+): Promise<string> {
   const nonce = identity.detailsNonce;
-  signer.attachDetail(path, detail);
+  const proof = await identity.createDetailProof(path, detail, {advanceNonce: false});
   if (identity.detailsNonce !== nonce) {
     throw new Error('Mailbox proof consumed the saved identity nonce');
   }
-  const proof = signer.details.get(path)?.[1];
   if (!proof) {
     throw new Error('Failed to sign mailbox proof');
   }
@@ -540,7 +536,7 @@ export async function resetEbpMailbox(params: {
   const knownEmail = expectedEmail || (typeof published === 'string' ? published : '');
   const mailboxDomain = knownEmail ? undefined : params.config.domain;
   const mailPassword = randomHex(16);
-  const proof = signThrowawayDetail(
+  const proof = await signThrowawayDetail(
     identity,
     MAIL_PASSWORD_RESET_PATH,
     buildMailPasswordResetDetail(knownEmail || `@${mailboxDomain}`, sha256Hex(mailPassword)),
@@ -596,7 +592,7 @@ async function deleteLocalMailboxAccounts(
 
 /**
  * Revoke the managed mailbox on the key server, then remove the matching
- * local mail account. The delete proof is signed on a clone and is not saved.
+ * local mail account. The delete proof does not advance the saved nonce.
  */
 export async function deleteEbpMailbox(params: {
   identityName: string;
@@ -612,7 +608,7 @@ export async function deleteEbpMailbox(params: {
   const identity = await openIdentity(params.identityName, params.password);
   // The key server verifies the signed address against the hosted account.
   // This still works after the published email detail has been revoked.
-  const proof = signThrowawayDetail(
+  const proof = await signThrowawayDetail(
     identity,
     MAIL_DELETE_PATH,
     buildMailDeleteDetail(email),
@@ -629,9 +625,9 @@ export async function deleteEbpMailbox(params: {
   if (!res.ok) {
     throw new EbpMailApiError(res.status, await readError(res));
   }
-  await mutateIdentityForUse(params.identityName, undefined, current => {
+  await mutateIdentityForUse(params.identityName, undefined, async current => {
     for (const path of EMAIL_DETAIL_PATHS) {
-      if (emailDetailMatches(path, current.getDetail(path), email)) current.details.delete(path);
+      if (emailDetailMatches(path, await current.getDetail(path), email)) await current.removeDetail(path);
     }
   });
   await deleteLocalMailboxAccounts(params.identityName, email);

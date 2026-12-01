@@ -4,7 +4,7 @@ jest.mock('react-native-fs',()=>({
   readFile:async(path:string)=>mockFiles.get(path),
 }));
 jest.mock('../src/services/atomicFile',()=>({writeFileAtomic:async(path:string,content:string)=>{mockFiles.set(path,content);}}));
-jest.mock('../src/ebpCore',()=>({decodeHierarchyCertificate:(certificate:string)=>({masterFingerprint:'master',childFingerprint:certificate,timestamp:1,expiry:0,context:'test'})}));
+jest.mock('../src/ebpCore',()=>({sha256Hex:jest.requireActual('../../core/MessageHash').sha256Hex,decodeHierarchyCertificate:(certificate:string)=>({masterFingerprint:'master',childFingerprint:certificate,timestamp:1,expiry:0,context:'test'})}));
 jest.mock('../src/services/storage',()=>({ensureAppDirs:async()=>{},getCertificatesDir:()=>'/certificates'}));
 jest.mock('../src/services/settings',()=>({getServerUrl:async()=>'https://keys.example.test'}));
 import {publishCertificate,listCertificates} from '../src/services/hierarchy';

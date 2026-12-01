@@ -9,7 +9,7 @@ import {
   verifyPeerProof,
   type VerificationOffer,
   type VerificationProof,
-} from '../../../core/PeerVerification.ts';
+} from '../services/peerVerificationCore';
 import type {ContactsStackParamList} from '../navigation/AppNavigator';
 import {useIdentityUnlock} from '../hooks/useIdentityUnlock';
 import {
@@ -108,7 +108,13 @@ export default function PeerVerificationScreen({navigation, route}: Props) {
       setPeer(offer);
       setVerifiedName(offer.name);
     } else if (peer) {
-      setPeerProof(verifyPeerProof(data, local.offer, peer));
+      verifyPeerProof(data, local.offer, peer).then(setPeerProof, cause =>
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'The proof does not match this verification session.',
+        ),
+      );
     }
     setExchange(undefined);
     setError('');

@@ -127,13 +127,10 @@ reply headers for **Edit message**. **Retry save** only retries the IMAP copy;
 it never submits the email again. The queue pins the original mail account.
 Jobs and recoverable drafts are memory-only and do not survive app termination.
 
-Mail signing/encryption runs in a fresh local WebView runtime outside Hermes,
-with network access blocked by CSP and no persistent storage. The runtime is
-removed after each job. `npm run build:mail-crypto` generates that script,
-and the output is not committed. Start, Android, iOS, and Android release
-scripts generate it automatically. Verify a local copy with
-`npm run check:mail-crypto` and `npm run test:mail-crypto` (desktop Chromium;
-set `CHROMIUM_PATH` when needed).
+Mail signing/encryption runs in the native `c-core` library (`libebp_core.so`)
+on a background thread, using the identity handle opened with the unlocked
+session key. The JS app bundle does not contain the TypeScript post-quantum
+implementations; `metro.config.js` blocks them.
 
 ## Managed mailbox onboarding
 

@@ -1185,3 +1185,7 @@ Lint pass findings and fixes:
 
 - Corrected [[analysis-checkout-wallet-submission]]: checkout now connects to testnet wallets, refreshes quotes, avoids uncertain-send replay, retains reservations through grace, and verifies Cardano ledger outputs.
 - Linked implementation evidence to the checkout source, order lifecycle, and verifier. Historical source ingests remain unchanged.
+
+## [2026-12-01] update | mobile android c-core runtime
+
+- Updated [[component-mobile]] Architecture: Android EBP crypto now runs in `libebp_core.so` through the `EbpNativeCore` JSON/JNI bridge and async `Identity` facade; Metro blocks TypeScript PQ crypto and noble PQ/ciphers/HQC WASM from the app bundle; WebView mail crypto removed; Jest uses a TypeScript reference for the native ops.

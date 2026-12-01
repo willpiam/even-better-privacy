@@ -3,9 +3,9 @@ import { validateContact, validOpaqueResolutions } from "../../../common/Contact
 /**
  * Pure contact helpers (Deno/Jest-testable; no RNFS / network).
  */
-import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
-import {isEncryptionKeyType} from '../../../core/KemProfiles.ts';
-import {sha256Hex} from '../../../core/MessageHash.ts';
+import type {ExternalIdentity} from '../ebpCore';
+import {isEncryptionKeyType} from '../ebpCore';
+import {sha256Hex} from '../ebpCore';
 
 export function getDetailValue(
   details: Record<string, [string, string]> | undefined,

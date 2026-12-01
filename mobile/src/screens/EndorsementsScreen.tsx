@@ -7,7 +7,7 @@ import {
   endorsementId,
   MAX_ENDORSEMENT_BYTES,
   type EndorsementBundle,
-} from '../../../core/PeerVerification.ts';
+} from '../services/peerVerificationCore';
 import type {ContactsStackParamList} from '../navigation/AppNavigator';
 import {useIdentityUnlock} from '../hooks/useIdentityUnlock';
 import {

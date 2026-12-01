@@ -1,13 +1,51 @@
+// App entry point for EBP protocol code. Crypto runs in c-core (libebp_core via
+// EbpNativeCore); only pure formatting helpers are reused from TypeScript core.
+// Metro blocks the TypeScript crypto modules (see metro.config.js).
 export {MAX_ENCRYPTED_FILE_BYTES} from '../../common/FileLimits';
-export {Identity} from '../../core/Identity';
+export {
+  Identity,
+  type MultiRecipientEncryption,
+  type MultiRecipientPayload,
+  type VerifiedMessage,
+  type VerifiedMultiMessage,
+} from './nativeCore/Identity';
+export {EbpNativeError, isNativeCoreAvailable} from './nativeCore/bridge';
+export {
+  HqcDisabledError,
+  isExperimentalHqcEnabled,
+  requireExperimentalHqc,
+  setExperimentalHqcEnabled,
+} from './nativeCore/hqc';
+export {
+  AES_SALT_LENGTH,
+  DecryptionAuthError,
+  StorageFormatError,
+  aesGcmDecrypt,
+  aesGcmEncrypt,
+  readAesHeader,
+} from './nativeCore/symmetric';
+export {generateMnemonic, validateMnemonic} from './nativeCore/mnemonic';
+export {
+  createHierarchyCertificate,
+  decodeHierarchyCertificate,
+  encodeHierarchyCertificate,
+  getHierarchySignaturePayload,
+  isHierarchyCertificateExpired,
+  validateHierarchyCertificateDraft,
+  type HierarchyCertificateData,
+  type SignedHierarchyCertificate,
+} from './nativeCore/hierarchy';
 export {parseStrictJson} from '../../core/StrictJson';
-export {validateHierarchyCertificateDraft} from '../../core/HierarchyCertificate';
 export type {
   IdentityPublicData,
   IdentityPublicExport,
   IdentityPublicExportOptions,
 } from '../../core/Identity';
 export type {ExternalIdentity} from '../../core/ExternalIdentity';
+export type {EncryptionKeyOptions, SigningKeyOptions} from '../../core/Keys';
+export type {MultiRecipientAttachmentManifestEntry, SignaturePurpose} from '../../core/MessageHash';
+export {isEncryptionKeyType} from '../../core/KemProfiles';
+export {FILE_FORMAT_VERSIONS, PROTOCOL_VERSION} from '../../core/version';
 export {
   computeStateHash,
   stableStringify,
@@ -54,36 +92,14 @@ export {
   decodeFingerprintBech32,
   shortFingerprint,
 } from '../../core/Fingerprint';
-export {
-  createHierarchyCertificate,
-  decodeHierarchyCertificate,
-  encodeHierarchyCertificate,
-  getHierarchySignaturePayload,
-  isHierarchyCertificateExpired,
-} from '../../core/HierarchyCertificate';
-export {
-  createRevocationCertificate,
-  decodeRevocationCertificate,
-  encodeRevocationCertificate,
-  getRevocationSignaturePayload,
-  verifyRevocationCertificate,
-} from '../../core/Revocation';
-export {
-  buildMessageHashEnvelope,
-  parseMessageHashEnvelope,
-} from '../../core/MessageHash';
-export {toHex, stringToHex, hexToString} from '../../core/Hex';
+export {buildMessageHashEnvelope} from '../../core/MessageHash';
+export {toHex, hexToBytes, stringToHex, hexToString} from '../../core/Hex';
 export {bytesToBase64, base64ToBytes} from '../../core/Base64';
-export {AES, AES_SALT_LENGTH} from '../../core/AES';
 export {randomBytes} from '@noble/hashes/utils';
 export {sha256Hex} from '../../core/MessageHash';
 export {
-  generateMnemonic,
-  validateMnemonic,
-  mnemonicToSeed,
-} from '../../core/Mnemonic';
-export {
   formatHdPath,
+  hdProfileForKeyTypes,
   parseHdPath,
   type HdPath,
   type HdProfile,

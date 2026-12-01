@@ -9,7 +9,7 @@ import {includeSenderAmongRecipients} from '../../../../common/SentMailbox';
 import {publicIdentityBlock} from '../encryptDecryptLogic';
 import type {ExternalIdentity} from '../../ebpCore';
 
-export function encryptMailBody(
+export async function encryptMailBody(
   identity: Identity,
   loaded: ExternalIdentity[],
   message: string,
@@ -23,7 +23,7 @@ export function encryptMailBody(
   let armor: string;
   if (encryptFor.length === 1 && sign) {
     const contact = encryptFor[0];
-    const ciphertext = identity.signAndEncryptFor(message, contact);
+    const ciphertext = await identity.signAndEncryptFor(message, contact);
     const payload = buildEncryptedSignedMessagePayload({
       recipientFingerprint: contact.fingerprint,
       senderFingerprint: identity.toFingerprint(),
@@ -35,7 +35,7 @@ export function encryptMailBody(
     armor = armorPayload(payload);
   } else if (encryptFor.length === 1) {
     const contact = encryptFor[0];
-    const ciphertext = Identity.EncryptFor(contact, message);
+    const ciphertext = await Identity.EncryptFor(contact, message);
     const payload = buildEncryptedMessagePayload({
       recipientFingerprint: contact.fingerprint,
       ciphertext,
@@ -45,7 +45,7 @@ export function encryptMailBody(
     if (!sign) {
       throw new Error('Multi-recipient EBP mail requires signing');
     }
-    const encrypted = identity.signAndEncryptForMany(message, encryptFor);
+    const encrypted = await identity.signAndEncryptForMany(message, encryptFor);
     const payload = buildEncryptedSignedMessageMultiPayload({
       senderFingerprint: identity.toFingerprint(),
       recipients: encrypted.recipients,

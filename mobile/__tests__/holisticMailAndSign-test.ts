@@ -5,7 +5,7 @@ jest.mock('../src/services/contacts', () => ({loadContact:jest.fn()}));
 jest.mock('../src/services/mail/mailTrace', () => ({mailStub:jest.fn(async () => {})}));
 import RNFS from 'react-native-fs';
 import {Buffer} from 'buffer';
-import {Identity} from '../../core/Identity';
+import {Identity} from '../src/ebpCore';
 import {verifyFileSignature} from '../src/services/signVerify';
 import {signFileBytesWithIdentity} from '../src/services/signVerifyLogic';
 import {buildSimpleMimeMessage, parseMimeMessage} from '../src/services/mail/mime';
@@ -16,10 +16,10 @@ import {parseImapListLine} from '../../common/SentMailbox';
 import {buildUidSearchCommand} from '../src/services/mail/imap';
 
 test('actual mobile signed-file verifier binds outer and embedded fingerprints to the keys', async () => {
-  const identity=new Identity('dilithium','kyber');
+  const identity=await Identity.create('dilithium','kyber');
   const fileBytes=Buffer.from('signed file');
   jest.mocked(RNFS.readFile).mockResolvedValue(fileBytes.toString('base64'));
-  const {payload}=signFileBytesWithIdentity({identity,fileBytes,fileName:'signed.txt',contextMessage:'context',includeSalt:false});
+  const {payload}=await signFileBytesWithIdentity({identity,fileBytes,fileName:'signed.txt',contextMessage:'context',includeSalt:false});
   expect((await verifyFileSignature({fileUri:'/signed.txt',payload})).verified).toBe(true);
   await expect(verifyFileSignature({fileUri:'/signed.txt',payload:{...payload,fingerprint:'attacker'}})).rejects.toThrow('Invalid signed file');
   await expect(verifyFileSignature({fileUri:'/signed.txt',payload:{...payload,identity:{...identity.summary,fingerprint:'attacker'}}})).rejects.toThrow('Invalid signed file');

@@ -1,4 +1,4 @@
-import {sha256Hex} from '../../../core/MessageHash.ts';
+import {sha256Hex} from '../ebpCore';
 
 export type VerificationPart = 'offer' | 'proof';
 

@@ -1,12 +1,11 @@
 import {normalizeServerUrl} from "../../../common/ServerPolicy.ts";
 import {identityIsPublished} from "../../../common/Discovery.ts";
 import {NO_LATTICES_PROFILE} from '../../../common/NoLattices';
-import {isExperimentalHqcEnabled} from '../../../core/Hqc';
 import {
   Identity,
   generateMnemonic,
+  isExperimentalHqcEnabled,
   validateMnemonic,
-  mnemonicToSeed,
   validatePassword,
   type HdProfile,
   type HdChange,
@@ -56,8 +55,9 @@ export async function createHdIdentity(params: {
     throw new Error(passwordCheck.reason);
   }
 
-  const seed = mnemonicToSeed(params.mnemonic, params.passphrase ?? '');
-  const identity = Identity.fromAccount(seed, {
+  const identity = await Identity.fromMnemonic({
+    mnemonic: params.mnemonic,
+    passphrase: params.passphrase,
     profile,
     account: params.account ?? 0,
     change: params.change ?? 'external',
@@ -99,7 +99,6 @@ export async function discoverHdIdentities(params: {
   if (!validateMnemonic(params.mnemonic)) {
     throw new Error('valid mnemonic is required');
   }
-  const seed = mnemonicToSeed(params.mnemonic, params.passphrase ?? '');
   const server = params.server ?? (await getServerUrl());
   const local = await listIdentities();
   const localFp = new Map(local.map(i => [i.fingerprint, i.name]));
@@ -111,14 +110,21 @@ export async function discoverHdIdentities(params: {
     publishedToServer: boolean;
   }> = [];
   let gap = 0;
+  let batch: string[] = [];
+  let batchStart = 0;
   for (let index = 0; gap < gapLimit; index++) {
-    const identity = Identity.fromAccount(seed, {
-      profile: params.profile,
-      account: params.account ?? 0,
-      change: 'external',
-      index,
-    });
-    const fingerprint = identity.toFingerprint();
+    if (index - batchStart >= batch.length) {
+      batchStart = index;
+      batch = await Identity.hdFingerprints({
+        mnemonic: params.mnemonic,
+        passphrase: params.passphrase,
+        profile: params.profile,
+        account: params.account ?? 0,
+        change: 'external',
+        indices: Array.from({length: gapLimit - gap}, (_, i) => index + i),
+      });
+    }
+    const fingerprint = batch[index - batchStart];
     const localName = localFp.get(fingerprint);
     let publishedToServer = false;
     try {

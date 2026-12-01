@@ -82,7 +82,7 @@ export async function decryptMessage(params: {
   const type = params.payload.type;
   const ciphertext = requireCiphertext(params.payload);
   if (isEncryptedMessageType(type)) {
-    const result = decryptMessageWithIdentity({
+    const result = await decryptMessageWithIdentity({
       identity,
       payload: params.payload,
     });
@@ -108,7 +108,7 @@ export async function decryptMessage(params: {
       senderFingerprint: senderFp,
       embeddedIdentity: embedded,
     });
-    const result = identity.decryptAndVerifyMulti(
+    const result = await identity.decryptAndVerifyMulti(
       {recipients, contentNonce, ciphertext},
       contact,
     );
@@ -129,7 +129,7 @@ export async function decryptMessage(params: {
       senderFingerprint: senderFp,
       embeddedIdentity: embedded,
     });
-    const result = decryptMessageWithIdentity({
+    const result = await decryptMessageWithIdentity({
       identity,
       payload: params.payload,
       sender: contact,
@@ -192,7 +192,7 @@ export async function encryptFile(params: {
       params.identityName ?? (await getCurrentIdentityRequired()),
       params.password,
     );
-    const ciphertext = identity.signAndEncryptFor(cleartext, recipient);
+    const ciphertext = await identity.signAndEncryptFor(cleartext, recipient);
     return buildEncryptedSignedFilePayload({
       recipientFingerprint: recipient.fingerprint,
       senderFingerprint: identity.toFingerprint(),
@@ -202,7 +202,7 @@ export async function encryptFile(params: {
       ciphertext,
     }) as Record<string, unknown>;
   }
-  const ciphertext = Identity.EncryptFor(recipient, cleartext);
+  const ciphertext = await Identity.EncryptFor(recipient, cleartext);
   return buildEncryptedFilePayload({
     recipientFingerprint: recipient.fingerprint,
     fileName: envelope.fileName,
@@ -235,7 +235,7 @@ export async function decryptFile(params: {
   let verified: boolean | null = null;
   let verifyStatus: 'unsigned' | 'valid' | 'invalid' = 'unsigned';
   if (isEncryptedFileType(type)) {
-    cleartext = identity.encryptionKey.decrypt(ciphertext);
+    cleartext = await identity.decrypt(ciphertext);
   } else if (isEncryptedSignedFileType(type)) {
     const {senderFingerprint: senderFp, embeddedIdentity: embedded} =
       senderFieldsFromPayload(params.payload);
@@ -244,7 +244,7 @@ export async function decryptFile(params: {
       senderFingerprint: senderFp,
       embeddedIdentity: embedded,
     });
-    const result = identity.decryptAndVerify(ciphertext, contact);
+    const result = await identity.decryptAndVerify(ciphertext, contact);
     if (!result.verified) throw new Error('File signature verification failed');
     cleartext = result.message;
     verified = result.verified;

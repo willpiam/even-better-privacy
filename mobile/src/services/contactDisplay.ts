@@ -2,7 +2,7 @@ import type {
   ServerIdentitySummary,
   StoredContact,
 } from './contacts';
-import {shortFingerprint} from '../../../core/Fingerprint';
+import {shortFingerprint} from '../ebpCore';
 import {emailDetailMatches, isEmailClaimVerified} from '../../../common/EmailDetails';
 
 export type ContactLike = {

@@ -2,7 +2,6 @@ import React, {
   createContext,
   useContext,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -16,18 +15,11 @@ import {
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {sendEbpMail, sendPlainMail} from '../services/mail/ebpMail';
-import {readUnlockedIdentityStorage} from '../services/storage';
-import {isExperimentalHqcEnabled} from '../../../core/Hqc';
 import {
   createSendQueue,
   type MailSendQueue,
   type SendJob,
 } from '../services/mail/sendQueue';
-import MailCryptoHost, {type CryptoWork} from './MailCryptoHost';
-import type {
-  MailCryptoRequest,
-  MailCryptoResult,
-} from '../services/mail/mailCryptoTypes';
 import {colors} from '../theme/tokens';
 
 const Context = createContext<MailSendQueue | null>(null);
@@ -113,8 +105,6 @@ export default function MailSendProvider({
   children: React.ReactNode;
   recover: (id: string) => void;
 }) {
-  const [work, setWork] = useState<CryptoWork | null>(null);
-  const serial = useRef(0);
   const [queue] = useState(() =>
     createSendQueue(async (draft, onProgress) => {
       const common = {...draft, onProgress};
@@ -124,30 +114,8 @@ export default function MailSendProvider({
           to: draft.chips.map(chip => chip.email).join(', '),
           recipients: draft.chips.map(chip => chip.email),
         });
-      const encrypt = async (
-        request: MailCryptoRequest,
-      ): Promise<MailCryptoResult> => {
-        const {raw, key} = await readUnlockedIdentityStorage(
-          request.identityName,
-        );
-        return new Promise((resolve, reject) => {
-          serial.current += 1;
-          setWork({
-            input: {...request, raw, key: Array.from(key), experimentalHqc: isExperimentalHqcEnabled()},
-            resolve: result => {
-              setWork(null);
-              resolve(result);
-            },
-            reject: error => {
-              setWork(null);
-              reject(error);
-            },
-          });
-        });
-      };
       return sendEbpMail({
         ...common,
-        encrypt,
         sign: true,
         recipients: draft.chips.map(chip => ({
           email: chip.email,
@@ -162,7 +130,6 @@ export default function MailSendProvider({
     <Context.Provider value={queue}>
       <View style={styles.root}>
         {children}
-        {work ? <MailCryptoHost key={serial.current} work={work} /> : null}
         <ScrollView
           style={[
             styles.notifications,

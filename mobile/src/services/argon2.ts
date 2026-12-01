@@ -1,7 +1,7 @@
 import {argon2} from 'react-native-quick-crypto';
-import {AES_SALT_LENGTH} from '../../../core/AES';
+import {AES_SALT_LENGTH} from '../nativeCore/symmetric';
 
-/** Same Argon2id v1.3 parameters as core/AES.ts and existing libsodium stores. */
+/** Same Argon2id v1.3 parameters as c-core ebp_derive_storage_key and existing libsodium stores. */
 export async function deriveIdentityKey(
   passwordBytes: Uint8Array,
   salt: Uint8Array,

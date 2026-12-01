@@ -13,7 +13,7 @@ import {
   type EndorsementBundle,
   type VerificationOffer,
   type VerificationProof,
-} from '../../../core/PeerVerification.ts';
+} from './peerVerificationCore';
 import {Identity} from '../ebpCore';
 import {writeFileAtomic} from './atomicFile';
 import {importScannedContact, listContacts} from './contacts';
@@ -88,7 +88,7 @@ export async function savePeerEndorsement(
     throw new Error('This contact’s identity has been revoked.');
   }
   requireFreshSession(local);
-  const bundle = signEndorsement(identity, local.offer, peer, proof, name);
+  const bundle = await signEndorsement(identity, local.offer, peer, proof, name);
   await importScannedContact(peer.identity, bundle.endorsement.name);
   await storeEndorsement(bundle);
 }
@@ -124,7 +124,7 @@ async function storeEndorsement(
 export async function importEndorsement(
   raw: string,
 ): Promise<EndorsementBundle> {
-  return storeEndorsement(parseEndorsement(raw));
+  return storeEndorsement(await parseEndorsement(raw));
 }
 
 export async function listEndorsements(
@@ -157,5 +157,5 @@ export async function saveEndorsementWithdrawal(
   bundle: EndorsementBundle,
 ): Promise<void> {
   const identity = await loadIdentityForUse(identityName);
-  await storeEndorsement(withdrawEndorsement(identity, bundle));
+  await storeEndorsement(await withdrawEndorsement(identity, bundle));
 }

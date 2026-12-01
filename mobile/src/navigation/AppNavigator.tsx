@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, StatusBar, StyleSheet, View} from 'react-native';
-import {setExperimentalHqcEnabled} from '../../../core/Hqc';
+import {setExperimentalHqcEnabled} from '../ebpCore';
 import {getExperimentalHqc} from '../services/settings';
 import {
   NavigationContainer,

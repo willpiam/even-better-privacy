@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
-import type {EncryptionKeyOptions, SigningKeyOptions} from '../../../core/Keys';
+import type {EncryptionKeyOptions, SigningKeyOptions} from '../ebpCore';
 import {usePlaceTheme} from '../theme/PlaceTheme';
 import {colors, layout, radius, spacing, typography} from '../theme/tokens';
 import AppIcon from './AppIcon';

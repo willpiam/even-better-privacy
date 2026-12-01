@@ -35,11 +35,15 @@ export async function verifyMailPbkdf2Parity() {
 }
 
 export async function runCoreSelfTest(): Promise<string> {
-  const identity = new Identity('dilithium', 'kyber');
-  const fingerprint = identity.toFingerprint();
-  const signature = identity.signMessage('mobile-self-test');
-  if (!fingerprint || !identity.verifyMessage('mobile-self-test', signature)) {
-    throw new Error('Core self-test failed');
+  const identity = await Identity.create('dilithium', 'kyber');
+  try {
+    const fingerprint = identity.toFingerprint();
+    const signature = await identity.signMessage('mobile-self-test');
+    if (!fingerprint || !(await identity.verifyMessage('mobile-self-test', signature))) {
+      throw new Error('Core self-test failed');
+    }
+    return `Core OK (${shortFingerprint(fingerprint)})`;
+  } finally {
+    await identity.release();
   }
-  return `Core OK (${shortFingerprint(fingerprint)})`;
 }

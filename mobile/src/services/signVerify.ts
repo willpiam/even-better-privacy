@@ -140,7 +140,7 @@ export async function verifyFileSignature(params: {
     salt,
     contextMessage,
   );
-  const verified = Identity.VerifySignature(
+  const verified = await Identity.VerifySignature(
     identity,
     signedMessage,
     signature,

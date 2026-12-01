@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {DEFAULT_SERVER_URL} from '../config/constants';
-import {isExperimentalHqcEnabled, setExperimentalHqcEnabled} from '../../../core/Hqc';
+import {isExperimentalHqcEnabled, setExperimentalHqcEnabled} from '../ebpCore';
 import {
   booleanPrefToStorage,
   clampAutoLockMinutes,

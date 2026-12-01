@@ -83,8 +83,8 @@ export async function addDetail(params: {
   const {identity} = await mutateIdentityForUse(
     params.identityName,
     params.password,
-    current => {
-      current.attachDetail(params.path, detailToAttach);
+    async current => {
+      await current.attachDetail(params.path, detailToAttach);
     },
   );
 

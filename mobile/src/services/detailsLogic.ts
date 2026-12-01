@@ -1,7 +1,7 @@
 /**
  * Pure detail-path helpers (Deno/Jest-testable).
  */
-import {sha256Hex} from '../../../core/MessageHash.ts';
+import {sha256Hex} from '../ebpCore';
 
 /**
  * Opaque detail paths store the SHA-256 of the cleartext, not the cleartext.
