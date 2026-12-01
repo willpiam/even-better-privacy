@@ -77,7 +77,7 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
     return fulfillJson(route, {
       ok: true,
       email: `${username}@${DOMAIN}`,
-      fingerprint: "ebpdk1mockedfingerprint",
+      fingerprint: "ebpsf1mockedfingerprint",
       accountId: "mail-mock",
       connection: {
         imap: { host: `mail.${DOMAIN}`, port: 993, secure: true },
@@ -98,13 +98,19 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
   await expect(modal).toBeVisible();
   await expect(page.locator("#onboarding-start")).toBeEnabled();
   const currentIdentity = (await page.locator("#ctx-current").innerText()).trim();
+  const currentFingerprint = (await page.locator("#ctx-fingerprint").innerText()).trim();
   const useCurrent = page.locator("#onboarding-use-current");
-  if (currentIdentity && currentIdentity !== "-") {
+  if (currentIdentity && currentIdentity !== "-" && !currentFingerprint.startsWith("ebp_test")) {
     await expect(useCurrent).toBeVisible();
     await expect(useCurrent).toBeEnabled();
   } else {
     await expect(useCurrent).toBeHidden();
   }
+  const hqc = page.locator('#onboarding-encryption option[value="hqc"]');
+  await expect(hqc).toHaveJSProperty("hidden", false);
+  await expect(hqc).toHaveJSProperty("disabled", true);
+  await page.locator("#onboarding-signing").selectOption("sphincs");
+  await page.locator("#onboarding-encryption").selectOption("frodokem");
   await page.locator("#onboarding-start").click();
 
   await expect(page.locator("#onboarding-domain")).toHaveText(`@${DOMAIN}`);
@@ -153,7 +159,9 @@ test("onboarding wizard creates keys, publishes, and provisions an EBP mailbox",
   await expect(quizInputs.nth(1)).toHaveValue(words[indexes[1]]);
   await expect(quizInputs.nth(2)).toHaveValue(words[indexes[2]]);
   await quizInputs.first().fill(words[indexes[0]]);
+  const derived = page.waitForResponse(res => res.url().endsWith("/api/v1/hd/identity") && res.ok());
   await page.locator("#onboarding-create").click();
+  expect((await (await derived).json()).identity.fingerprint).toMatch(/^ebpsf1/);
   expect(phraseRequests).toBe(1);
 
   await expect(page.locator('[data-step="done"]')).toBeVisible({ timeout: 90_000 });

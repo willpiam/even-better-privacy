@@ -1,11 +1,12 @@
 import { sha256Hex } from "../../core/MessageHash.ts";
-import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
+import { requireExperimentalHqc } from "../../core/Hqc.ts";
+import type { Identity } from "../../core/Identity.ts";
 import {
+  HQC_TEST_DOMAIN_REQUIRED,
   isExperimentalFingerprint,
-  isNoLatticesIdentity,
   MAIL_MODE_HEADER,
-  NO_LATTICES_IDENTITY_REQUIRED,
   NO_LATTICES_MAIL_MODE,
+  TEST_MAIL_DOMAIN,
 } from "../../common/NoLattices.ts";
 import { EMAIL_DETAIL_PATHS, emailDetailMatches, hasVerifiedEmail, publishedMailboxDetail } from "../../common/EmailDetails.ts";
 import {
@@ -45,12 +46,42 @@ import {
   saveEbpMailAccount,
 } from "./route-support.ts";
 
+function requestedSignupMode(url: URL) {
+  const mode = url.searchParams.get("mode");
+  if (mode === NO_LATTICES_MAIL_MODE) {
+    requireExperimentalHqc();
+    return mode;
+  }
+  return mode === "test" ? mode : undefined;
+}
+
+function mailModeHeaders(mode: "test" | typeof NO_LATTICES_MAIL_MODE | undefined) {
+  return mode ? { [MAIL_MODE_HEADER]: mode } : undefined;
+}
+
+async function signupConfigForIdentity(identity: Identity, server: string, expectedDomain: unknown) {
+  const experimental = identity.encryptionKeyType === "hqc";
+  if (experimental) {
+    requireExperimentalHqc();
+    if (expectedDomain !== undefined && expectedDomain !== TEST_MAIL_DOMAIN) {
+      throw new HttpError(STATUS.BadRequest, HQC_TEST_DOMAIN_REQUIRED);
+    }
+  }
+  const mode = experimental ? NO_LATTICES_MAIL_MODE : expectedDomain === TEST_MAIL_DOMAIN ? "test" : undefined;
+  const config = await fetchEbpMailConfig(server, mode);
+  if (!config.enabled || !config.domain) {
+    throw new HttpError(STATUS.ServiceUnavailable, "this key server does not offer EBP email sign-up");
+  }
+  if (expectedDomain !== undefined && config.domain !== expectedDomain) {
+    throw new HttpError(STATUS.Conflict, "The key server no longer offers this signup domain.");
+  }
+  return { config: { ...config, domain: config.domain }, headers: mailModeHeaders(mode) };
+}
+
 export async function handleManagedMailRoutes(
   req: Request,
   url: URL,
 ): Promise<Response | null> {
-  const signupMode = isExperimentalHqcEnabled() ? NO_LATTICES_MAIL_MODE : undefined;
-  const signupHeaders = signupMode ? { [MAIL_MODE_HEADER]: signupMode } : undefined;
   if (req.method === "POST" && url.pathname === "/api/v1/mail/ebp-payment/cancel") {
     const body = await readJson<{
       home?: string;
@@ -131,7 +162,7 @@ export async function handleManagedMailRoutes(
     const verified = remote?.fingerprint === identity.fingerprint && hasVerifiedEmail(remote, email);
     const fulfilled = order?.status === "fulfilled" && order.fingerprint === identity.fingerprint && order.email?.toLowerCase() === email;
     if (verified || fulfilled) return json({action: saved ? "completed" : "restore"});
-    return json({action: "resume"});
+    return json({action: "resume", experimentalHqc: isExperimentalFingerprint(identity.fingerprint)});
   }
 
   if (
@@ -145,11 +176,7 @@ export async function handleManagedMailRoutes(
       ctx,
       url.searchParams.get("server") ?? undefined,
     );
-    const requestedMode = url.searchParams.get("mode");
-    const mode = requestedMode === "test" ? "test"
-      : requestedMode === "production" ? undefined
-      : signupMode;
-    return json({ server, ...(await fetchEbpMailConfig(server, mode)) });
+    return json({ server, ...(await fetchEbpMailConfig(server, requestedSignupMode(url))) });
   }
 
   if (
@@ -178,7 +205,7 @@ export async function handleManagedMailRoutes(
           encodeURIComponent(check.username)
         }`,
       ),
-      { headers: signupHeaders },
+      { headers: mailModeHeaders(requestedSignupMode(url)) },
     );
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -202,7 +229,7 @@ export async function handleManagedMailRoutes(
       url.searchParams.get("server") ?? undefined,
     );
     const res = await fetch(apiUrl(server, "/api/v1/mail/payment/config"), {
-      headers: signupHeaders,
+      headers: mailModeHeaders(requestedSignupMode(url)),
     });
     if (!res.ok) {
       throw new HttpError(
@@ -298,6 +325,7 @@ export async function handleManagedMailRoutes(
         server?: unknown;
         network?: unknown;
         asset?: unknown;
+        domain?: unknown;
         emailPublication?: unknown;
       }
     >(req);
@@ -322,25 +350,16 @@ export async function handleManagedMailRoutes(
       ctx,
       typeof body.server === "string" ? body.server : undefined,
     );
-    const config = await fetchEbpMailConfig(server, signupMode);
-    if (!config.enabled || !config.domain) {
-      throw new HttpError(STATUS.ServiceUnavailable, "mail signup unavailable");
-    }
-    const checkoutOrigin = checkoutOriginForServer(config.domain, server);
-    if (!checkoutOrigin) {
-      throw new HttpError(
-        STATUS.ServiceUnavailable,
-        "checkout is not configured for this key server",
-      );
-    }
     const network = body.network;
     const asset = body.asset;
-    const { identity, result: proof } = await mutateIdentityForRequest(
+    const { identity, result: { proof, checkoutOrigin, headers } } = await mutateIdentityForRequest(
       ctx,
       body.password,
-      (current) => {
-        if (signupMode && !isNoLatticesIdentity(current.summary)) {
-          throw new HttpError(STATUS.BadRequest, NO_LATTICES_IDENTITY_REQUIRED);
+      async (current) => {
+        const { config, headers } = await signupConfigForIdentity(current, server, body.domain);
+        const checkoutOrigin = checkoutOriginForServer(config.domain, server);
+        if (!checkoutOrigin) {
+          throw new HttpError(STATUS.ServiceUnavailable, "checkout is not configured for this key server");
         }
         current.attachDetail(
           MAIL_PAYMENT_ORDER_PATH,
@@ -352,12 +371,12 @@ export async function handleManagedMailRoutes(
         );
         const signedProof = current.details.get(MAIL_PAYMENT_ORDER_PATH)?.[1];
         current.details.delete(MAIL_PAYMENT_ORDER_PATH);
-        return signedProof;
+        return { proof: signedProof, checkoutOrigin, headers };
       },
     );
     const res = await fetch(apiUrl(server, "/api/v1/mail/payment/order"), {
       method: "POST",
-      headers: { "content-type": "application/json", ...signupHeaders },
+      headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify({
         fingerprint: identity.toFingerprint(),
         username: check.username,
@@ -424,6 +443,7 @@ export async function handleManagedMailRoutes(
       password?: unknown;
       username?: unknown;
       server?: unknown;
+      domain?: unknown;
       fromName?: unknown;
       emailPublication?: unknown;
       publicationNoticeVersion?: unknown;
@@ -460,23 +480,17 @@ export async function handleManagedMailRoutes(
       );
     }
 
-    const config = await fetchEbpMailConfig(server, signupMode);
-    if (!config.enabled || !config.domain || !config.imap || !config.smtp) {
-      throw new HttpError(
-        STATUS.ServiceUnavailable,
-        "this key server does not offer EBP email sign-up",
-      );
-    }
-    const email = `${check.username}@${config.domain}`;
-    const { path, detail } = publishedMailboxDetail(email, publication);
     const mailPassword = randomHex(16);
-    const { identity, result } = await mutateIdentityForRequest(
+    const { identity, result: { signupResult, email } } = await mutateIdentityForRequest(
       ctx,
       undefined,
       async (current) => {
-        if (signupMode && !isNoLatticesIdentity(current.summary)) {
-          throw new HttpError(STATUS.BadRequest, NO_LATTICES_IDENTITY_REQUIRED);
+        const { config, headers } = await signupConfigForIdentity(current, server, body.domain);
+        if (!config.imap || !config.smtp) {
+          throw new HttpError(STATUS.ServiceUnavailable, "this key server does not offer EBP email sign-up");
         }
+        const email = `${check.username}@${config.domain}`;
+        const { path, detail } = publishedMailboxDetail(email, publication);
         if (publication === "opaque" && emailDetailMatches("email", current.getDetail("email"), email)) {
           current.details.delete("email");
         }
@@ -491,7 +505,7 @@ export async function handleManagedMailRoutes(
 
         const res = await fetch(apiUrl(server, "/api/v1/mail/signup"), {
           method: "POST",
-          headers: { "content-type": "application/json", ...signupHeaders },
+          headers: { "content-type": "application/json", ...headers },
           body: JSON.stringify({
             fingerprint: current.toFingerprint(),
             username: check.username,
@@ -515,16 +529,16 @@ export async function handleManagedMailRoutes(
             reason,
           );
         }
-        if (signupMode && signupResult.email !== email) {
+        if (current.encryptionKeyType === "hqc" && signupResult.email !== email) {
           throw new HttpError(STATUS.BadGateway, "The key server returned an unexpected test email address.");
         }
-        return signupResult;
+        return { signupResult, email };
       },
     );
 
-    const imap = result.imap as MailEndpoint;
-    const smtp = result.smtp as MailEndpoint;
-    const login = typeof result.login === "string" ? result.login : email;
+    const imap = signupResult.imap as MailEndpoint;
+    const smtp = signupResult.smtp as MailEndpoint;
+    const login = typeof signupResult.login === "string" ? signupResult.login : email;
     const { accountId, accountConfig } = await saveEbpMailAccount(
       ctx.identityDir,
       {

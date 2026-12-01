@@ -2,7 +2,6 @@ import { MAX_ENCRYPTED_FILE_BYTES } from "../../common/FileLimits.ts";
 import { type MailboxTerms, parseMailboxTerms } from "../../common/MailboxTerms.ts";
 import {
   MAIL_MODE_HEADER,
-  NO_LATTICES_IDENTITY_REQUIRED,
   NO_LATTICES_MAIL_MODE,
   NO_LATTICES_PROFILE,
   TEST_MAIL_DOMAIN,
@@ -155,9 +154,6 @@ export function parseHdProfile(value: unknown): HdProfile {
   if (!isHdProfile(profile)) {
     throw new HttpError(STATUS.BadRequest, "Invalid HD identity profile");
   }
-  if (noLattices && profile !== NO_LATTICES_PROFILE) {
-    throw new HttpError(STATUS.BadRequest, NO_LATTICES_IDENTITY_REQUIRED);
-  }
   return profile;
 }
 
@@ -236,7 +232,8 @@ export function checkoutOriginForServer(
     return origin;
   }
   if (
-    domain === "test.pqpost.com" && origin === "https://test-api.pqpost.com"
+    domain === "test.pqpost.com" &&
+    (origin === "https://keys.pqpost.com" || origin === "https://test-api.pqpost.com")
   ) return "https://test.pqpost.com";
   if (domain === "pqpost.com" && origin === "https://keys.pqpost.com") {
     return "https://pqpost.com";

@@ -200,9 +200,9 @@ info and produces the 32-byte HQC-5 v5.1 master seed. The resulting
 fingerprints use `ebp_testdh` and `ebp_testsh` respectively. Record the
 experimental profile and specification version with the recovery path.
 
-Application creation in **No lattices - experimental** mode uses the
-`sphincs-hqc` profile. Key servers accept new HQC publications for that key
-pair and hosted mailboxes on `test.pqpost.com`.
+Desktop and mobile PQPost signup offer both profiles when **Allow experimental
+HQC** is enabled. Key servers accept new HQC publications for either profile
+and provision HQC mailboxes only on `test.pqpost.com`.
 
 ### FrodoKEM profiles
 

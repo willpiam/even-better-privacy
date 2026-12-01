@@ -32,7 +32,7 @@ jest.mock('../src/hooks/useSecretPrompt', () => ({
 jest.mock('../src/ebpCore', () => ({randomHex: () => 'abcd', validatePassword: () => ({ok: true})}));
 jest.mock('../src/services/hd', () => ({createHdIdentity: jest.fn(), createHdMnemonic: jest.fn()}));
 jest.mock('../src/services/publish', () => ({publishIdentity: jest.fn(async () => {})}));
-jest.mock('../src/services/storage', () => ({getCurrentIdentity: jest.fn(), listIdentities: jest.fn(), setCurrentIdentity: jest.fn(), unlockIdentity: jest.fn()}));
+jest.mock('../src/services/storage', () => ({getCurrentIdentity: jest.fn(), listIdentities: jest.fn(), readCurrentIdentityPublic: jest.fn(async () => null), setCurrentIdentity: jest.fn(), unlockIdentity: jest.fn()}));
 jest.mock('../src/services/mail/accountStore', () => ({readMailStore: jest.fn(), selectMailAccount: jest.fn()}));
 jest.mock('../src/services/identityPublication', () => ({fetchIdentityPublication: jest.fn(), isEmailVerified: jest.fn(() => true)}));
 jest.mock('../src/services/settings', () => ({getServerUrl: async () => 'https://keys.pqpost.com', getMailTestMode: async () => true}));

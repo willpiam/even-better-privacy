@@ -48,6 +48,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 async function withEnv(
   fn: (home: string, signups: SignupBody[], setSignupStatus: (s: number) => void, payments: Record<string, unknown>[]) => Promise<void>,
+  primaryDomain = DOMAIN,
 ): Promise<void> {
   const securityHome = await Deno.makeTempDir({ prefix: "ebp-signup-sec-" });
   const home = await Deno.makeTempDir({ prefix: "ebp-signup-home-" });
@@ -58,10 +59,11 @@ async function withEnv(
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const mode = new Headers(init?.headers).get(MAIL_MODE_HEADER);
+    const domain = mode === NO_LATTICES_MAIL_MODE || mode === "test" ? DOMAIN : primaryDomain;
     if (url.pathname === "/api/v1/mail/signup/config") {
       return jsonResponse({
         enabled: true,
-        domain: DOMAIN,
+        domain,
         ...(mode === NO_LATTICES_MAIL_MODE && { noLattices: true }),
         imap: { host: MAIL_HOST, port: 993, secure: true },
         smtp: { host: MAIL_HOST, port: 465, secure: true },
@@ -85,12 +87,12 @@ async function withEnv(
     }
     if (url.pathname === "/api/v1/mail/signup") {
       const body = JSON.parse(String(init?.body)) as SignupBody;
-      if (body.fingerprint.startsWith("ebp_testsh1")) assertEquals(mode, NO_LATTICES_MAIL_MODE);
+      if (body.fingerprint.startsWith("ebp_test")) assertEquals(mode, NO_LATTICES_MAIL_MODE);
       signups.push(body);
       if (signupStatus !== 200) {
         return jsonResponse({ error: "That address is taken." }, signupStatus);
       }
-      const email = `${body.username}@${DOMAIN}`;
+      const email = `${body.username}@${domain}`;
       return jsonResponse({
         ok: true,
         email,
@@ -322,7 +324,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "ebp-signup: experimental mode creates a test HD identity and blocks an existing lattice identity",
+  name: "ebp-signup: an HQC HD profile uses the test domain and regular identities still use production",
   permissions: { read: true, write: true, env: true, net: true, sys: ["hostname"] },
   fn: async () => {
     await withEnv(async (home, signups) => {
@@ -335,35 +337,39 @@ Deno.test({
         return derive.call(this, seed, options);
       };
       try {
-        const signup = (identity: string) => handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
-          home, identity, server: SERVER, password: PASSWORD, username: "experimentaluser",
+        const signup = (identity: string, domain?: string) => handleRequest(req("POST", "/api/v1/mail/ebp-signup", {
+          home, identity, domain, server: SERVER, password: PASSWORD, username: "experimentaluser",
         }));
-        const rejected = await signup("wizard");
-        assertEquals(rejected.status, 400);
-        assert((await rejected.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
-        assertEquals(signups.length, 0);
+        const regular = await signup("wizard", "pqpost.com");
+        assertEquals(regular.status, 200);
+        assertEquals((await regular.json()).email, "experimentaluser@pqpost.com");
 
         const generated = await handleRequest(req("POST", "/api/v1/hd/identity", {
           home,
           name: "experimental",
+          profile: "dilithium-hqc",
           password: PASSWORD,
           mnemonic: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
         }));
         const { identity } = await generated.json();
         assertEquals(generated.status, 201);
         assertEquals(indexes, [0]);
-        assert(identity.fingerprint.startsWith("ebp_testsh1"));
-        assertEquals(identity.hdProvenance.profile, "sphincs-hqc");
+        assert(identity.fingerprint.startsWith("ebp_testdh1"));
+        assertEquals(identity.hdProvenance.profile, "dilithium-hqc");
+        const rejected = await signup("experimental", "pqpost.com");
+        assertEquals(rejected.status, 400);
+        assert((await rejected.json()).error.includes("only register @test.pqpost.com"));
+        assertEquals(signups.length, 1);
         const result = await signup("experimental");
         assertEquals(result.status, 200);
         const { email } = await result.json();
         assertEquals(email, "experimentaluser@test.pqpost.com");
-        assertEquals(signups.map(signup => signup.fingerprint), [identity.fingerprint]);
+        assertEquals(signups[1].fingerprint, identity.fingerprint);
       } finally {
         Identity.fromAccount = derive;
         await setExperimentalHqcEnabled(false);
       }
-    });
+    }, "pqpost.com");
   },
 });
 

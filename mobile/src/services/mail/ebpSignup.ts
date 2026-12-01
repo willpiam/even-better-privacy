@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {EMAIL_DETAIL_PATHS, emailDetailMatches, isEmailClaimVerified, publishedMailboxDetail, type EmailPublication} from '../../../../common/EmailDetails';
 import {
-  isNoLatticesIdentity,
+  HQC_IDENTITY_REQUIRED,
+  HQC_TEST_DOMAIN_REQUIRED,
+  isExperimentalFingerprint,
   MAIL_MODE_HEADER,
-  NO_LATTICES_IDENTITY_REQUIRED,
   NO_LATTICES_MAIL_MODE,
   TEST_MAIL_DOMAIN,
 } from '../../../../common/NoLattices';
-import {isExperimentalHqcEnabled} from '../../../../core/Hqc';
+import {requireExperimentalHqc} from '../../../../core/Hqc';
 import {completeMailboxSignup} from './pendingSignup';
 import {
   Identity,
@@ -175,11 +176,12 @@ async function signedPaymentProof(
   password: string | undefined,
   path: string,
   detail: string,
+  domain?: string,
 ): Promise<{fingerprint: string; proof: string}> {
   const {result} = await mutateIdentityForUse(identityName, password, identity => {
-    if (path === MAIL_PAYMENT_ORDER_PATH && isExperimentalHqcEnabled() &&
-      !isNoLatticesIdentity(identity.summary)) {
-      throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+    if (domain !== undefined && identity.encryptionKeyType === 'hqc') {
+      requireExperimentalHqc();
+      if (domain !== TEST_MAIL_DOMAIN) throw new Error(HQC_TEST_DOMAIN_REQUIRED);
     }
     identity.attachDetail(path, detail);
     const proof = identity.details.get(path)?.[1];
@@ -198,10 +200,6 @@ export async function createTestPaymentOrder(params: {
   server: string;
   emailPublication?: EmailPublication;
 }): Promise<{orderId: string; checkoutUrl: string}> {
-  const noLattices = isExperimentalHqcEnabled();
-  if (noLattices && params.domain !== TEST_MAIL_DOMAIN) {
-    throw new Error('Experimental addresses use test.pqpost.com.');
-  }
   const check = validateMailUsername(params.username);
   if (!check.ok) throw new Error(check.reason);
   const email = buildMailAddress(check.username, params.domain);
@@ -210,10 +208,11 @@ export async function createTestPaymentOrder(params: {
     params.password,
     MAIL_PAYMENT_ORDER_PATH,
     buildMailPaymentOrderDetail(email, "", ""),
+    params.domain,
   );
   const res = await fetch(
     apiUrl(params.server, '/api/v1/mail/payment/order'),
-    mailModeInit(noLattices ? NO_LATTICES_MAIL_MODE : true, {
+    mailModeInit(isExperimentalFingerprint(signed.fingerprint) ? NO_LATTICES_MAIL_MODE : true, {
       method: 'POST',
       headers: {'content-type': 'application/json'},
       body: JSON.stringify({
@@ -251,6 +250,7 @@ export async function recoverTestPaymentOrder(params: {
     params.password,
     MAIL_PAYMENT_RECOVER_PATH,
     buildMailAddress(check.username, params.domain),
+    params.domain,
   );
   const res = await fetch(
     apiUrl(params.server, '/api/v1/mail/payment/recover'),
@@ -350,12 +350,9 @@ export async function signupEbpMailbox(params: {
   publicationNoticeVersion: string;
   acceptedMailboxTermsVersion?: string;
 }): Promise<EbpSignupResult & {accountId: string; mailPassword: string}> {
-  const noLattices = isExperimentalHqcEnabled();
-  if (!params.config.enabled) {
+  const config = params.config;
+  if (!config.enabled) {
     throw new Error('This key server does not offer EBP email sign-up');
-  }
-  if (noLattices && (params.config.domain !== TEST_MAIL_DOMAIN || !params.config.noLattices)) {
-    throw new Error('The key server must offer experimental addresses at test.pqpost.com.');
   }
   const check = validateMailUsername(params.username);
   if (!check.ok) {
@@ -367,16 +364,20 @@ export async function signupEbpMailbox(params: {
       'Stored mail credentials could not be unlocked with the identity password',
     );
   }
-  const email = buildMailAddress(check.username, params.config.domain);
+  const email = buildMailAddress(check.username, config.domain);
   const {path, detail} = publishedMailboxDetail(email, params.emailPublication ?? 'plaintext');
   const mailPassword = randomHex(16);
   const {result} = await mutateIdentityForUse(
     params.identityName,
     undefined,
     async identity => {
-      if (noLattices && !isNoLatticesIdentity(identity.summary)) {
-        throw new Error(NO_LATTICES_IDENTITY_REQUIRED);
+      const experimental = identity.encryptionKeyType === 'hqc';
+      if (experimental) {
+        requireExperimentalHqc();
+        if (config.domain !== TEST_MAIL_DOMAIN) throw new Error(HQC_TEST_DOMAIN_REQUIRED);
+        if (!config.noLattices) throw new Error('The key server must offer HQC addresses at test.pqpost.com.');
       }
+      if (config.noLattices && !experimental) throw new Error(HQC_IDENTITY_REQUIRED);
       if (params.emailPublication === 'opaque' && emailDetailMatches('email', identity.getDetail('email'), email)) {
         identity.details.delete('email');
       }
@@ -387,7 +388,7 @@ export async function signupEbpMailbox(params: {
       }
       const fingerprint = identity.toFingerprint();
 
-      const res = await fetch(apiUrl(params.server, '/api/v1/mail/signup'), mailModeInit(noLattices ? NO_LATTICES_MAIL_MODE : params.testMode === true, {
+      const res = await fetch(apiUrl(params.server, '/api/v1/mail/signup'), mailModeInit(experimental ? NO_LATTICES_MAIL_MODE : params.testMode === true, {
         method: 'POST',
         headers: {'content-type': 'application/json'},
         body: buildSignupRequest({
@@ -406,9 +407,9 @@ export async function signupEbpMailbox(params: {
       const result = parseSignupResponse(await res.json(), {
         email,
         fingerprint,
-        config: params.config,
+        config,
       });
-      if (noLattices && (result.email !== email || result.fingerprint !== fingerprint)) {
+      if (experimental && (result.email !== email || result.fingerprint !== fingerprint)) {
         throw new Error('The key server returned an unexpected experimental mailbox.');
       }
       return result;

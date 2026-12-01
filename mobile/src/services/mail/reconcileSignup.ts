@@ -1,5 +1,6 @@
 import type {StoredIdentityMeta} from '../../types';
 import {hasVerifiedEmail} from '../../../../common/EmailDetails';
+import {isExperimentalFingerprint} from '../../../../common/NoLattices';
 import {fetchIdentityPublication} from '../identityPublication';
 import {listIdentities} from '../storage';
 import {readMailStore} from './accountStore';
@@ -9,6 +10,7 @@ import {pendingSignups, removePendingSignup, type PendingSignup} from './pending
 export type SignupEntry = PendingSignup & {
   action: 'resume' | 'restore' | 'unavailable';
   reason?: string;
+  experimentalHqc?: boolean;
 };
 
 export async function reconcilePendingSignups(
@@ -57,7 +59,7 @@ export async function reconcilePendingSignups(
       if (verified || fulfilled) {
         return {...signup, action: 'restore'};
       }
-      return {...signup, action: 'resume'};
+      return {...signup, action: 'resume', experimentalHqc: isExperimentalFingerprint(identity.fingerprint)};
     } finally {
       clearTimeout(timeout);
     }

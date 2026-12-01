@@ -154,6 +154,7 @@
                 <option value="sphincs">SPHINCS+</option>
                 <option value="dilithium-frodokem">Dilithium and FrodoKEM</option>
                 <option value="sphincs-frodokem">SPHINCS+ and FrodoKEM</option>
+                <option value="dilithium-hqc" data-hqc-profile hidden disabled>Dilithium and HQC-5</option>
                 <option value="sphincs-hqc" data-hqc-profile hidden disabled>SPHINCS+ and HQC-5</option>
               </select>
             </label>
@@ -1883,9 +1884,9 @@
           <h3>Identity</h3>
           <label class="inline">
             <input id="settings-experimental-hqc" type="checkbox" />
-            No lattices - experimental
+            Allow experimental HQC
           </label>
-          <p class="small muted">New identities use SPHINCS+ and HQC-5 with <code>ebp_test</code> fingerprints. Accounts use test.pqpost.com and may be removed when HQC changes.</p>
+          <p class="small muted">HQC-5 uses <code>ebp_test</code> fingerprints. HQC mailboxes use test.pqpost.com and may be removed when HQC changes.</p>
           <label class="inline">
             <input
               id="settings-enforce-password-policy"
@@ -2432,6 +2433,22 @@
           </p>
           <div class="input-warning" id="onboarding-unavailable"></div>
           <div id="onboarding-pending" class="stack" hidden></div>
+          <div class="stack">
+            <label>Signature scheme
+              <select id="onboarding-signing">
+                <option value="dilithium">ML-DSA (Dilithium)</option>
+                <option value="sphincs">SLH-DSA (SPHINCS+)</option>
+              </select>
+            </label>
+            <label>Key encapsulation mechanism (KEM)
+              <select id="onboarding-encryption" aria-describedby="onboarding-hqc-hint">
+                <option value="kyber">ML-KEM-1024</option>
+                <option value="frodokem">FrodoKEM-1344-SHAKE</option>
+                <option value="hqc" disabled>HQC-5 (experimental)</option>
+              </select>
+            </label>
+            <p class="small muted" id="onboarding-hqc-hint"></p>
+          </div>
           <div class="modal-actions onboarding-welcome-actions">
             <button
               class="secondary"
@@ -2529,6 +2546,7 @@
             They are the only way to recover your keys and reset your mailbox
             password on a new device.
           </p>
+          <p class="small muted" id="onboarding-recovery-schemes"></p>
           <ol class="onboarding-words" id="onboarding-words"></ol>
           <div class="modal-actions">
             <button class="secondary" type="button" data-onboarding-back>Back</button>

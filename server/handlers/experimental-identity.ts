@@ -1,7 +1,8 @@
 import {
+  HQC_IDENTITY_REQUIRED,
+  HQC_TEST_DOMAIN_REQUIRED,
   isExperimentalFingerprint,
-  isNoLatticesIdentity,
-  NO_LATTICES_IDENTITY_REQUIRED,
+  isExperimentalHqcIdentity,
   TEST_MAIL_DOMAIN,
 } from "../../common/NoLattices.ts";
 import type { IdentityRow } from "../types.ts";
@@ -13,24 +14,23 @@ export function experimentalHqcRegistrationEnabled(): boolean {
 export function mailboxIdentityPolicyError(
   identity: IdentityRow,
   domain: string,
-  requireNoLattices: boolean,
+  requireHqc: boolean,
 ): string | undefined {
   if (
-    !requireNoLattices && identity.encryption_key_type !== "hqc" &&
+    !requireHqc && identity.encryption_key_type !== "hqc" &&
     !isExperimentalFingerprint(identity.fingerprint)
   ) return;
   if (!experimentalHqcRegistrationEnabled()) {
     return "Experimental HQC is disabled on this server.";
   }
   if (domain !== TEST_MAIL_DOMAIN) {
-    return "Experimental identities can only register @test.pqpost.com mailboxes.";
+    return HQC_TEST_DOMAIN_REQUIRED;
   }
   if (
-    !isNoLatticesIdentity({
-      signingKeyType: identity.signing_key_type,
+    !isExperimentalHqcIdentity({
       encryptionKeyType: identity.encryption_key_type,
       encryptionKeyDetails: identity.encryption_key_details,
       fingerprint: identity.fingerprint,
     })
-  ) return NO_LATTICES_IDENTITY_REQUIRED;
+  ) return HQC_IDENTITY_REQUIRED;
 }

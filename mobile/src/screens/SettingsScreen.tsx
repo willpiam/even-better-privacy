@@ -160,8 +160,8 @@ export default function SettingsScreen({navigation}: Props): JSX.Element {
       <SectionTitle>Identity</SectionTitle>
       <ListSection>
         <SettingsSwitch
-          label="No lattices - experimental"
-          description="New identities use SPHINCS+ and HQC-5 with ebp_test fingerprints. Accounts use test.pqpost.com and may be removed when HQC changes."
+          label="Allow experimental HQC"
+          description="HQC-5 uses ebp_test fingerprints. HQC mailboxes use test.pqpost.com and may be removed when HQC changes."
           testID="settings-experimental-hqc"
           value={experimentalHqc}
           disabled={savingHqc}

@@ -60,7 +60,7 @@ jest.mock('../src/services/publish', () => ({
   publishIdentity: jest.fn(async () => {}),
 }));
 jest.mock('../src/services/storage', () => ({
-  getCurrentIdentity: async () => 'Personal',
+  readCurrentIdentityPublic: async () => ({name: 'Personal', publicData: {fingerprint: 'ebpdk1fixture'}}),
   listIdentities: async () => [{
     name: 'Personal', fingerprint: 'ebpdk1fixture', signingKeyType: 'dilithium', encryptionKeyType: 'kyber',
   }],
@@ -99,6 +99,7 @@ const button = (id: string) =>
   tree.root.findAllByType(AppButton).find(node => node.props.testID === id)!;
 const field = (id: string) =>
   tree.root.findAllByType(TextField).find(node => node.props.testID === id)!;
+const scheme = (id: string) => tree.root.findByProps({testID: `onboarding-${id}`, accessibilityRole: 'button'});
 async function press(id: string) {
   expect(button(id).props.disabled).not.toBe(true);
   await act(async () => button(id).props.onPress());
@@ -108,6 +109,7 @@ async function mount(enabled = false, existing = true) {
   await act(async () => {
     tree = renderer.create(<OnboardingWizardScreen />);
   });
+  expect(scheme('encryption-hqc').props.disabled).toBe(!isExperimentalHqcEnabled());
   await press(existing ? 'onboarding-use-current' : 'onboarding-start');
 }
 async function enterUsername(name: string) {
@@ -131,6 +133,7 @@ async function createMailbox(publication = 'opaque') {
 beforeEach(async () => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  jest.mocked(randomHex).mockReset();
   jest.mocked(isExperimentalHqcEnabled).mockReturnValue(false);
   await AsyncStorage.clear();
   jest
@@ -195,7 +198,8 @@ it.each([false, true])(
   },
 );
 
-it('keeps production signup available when test mail is enabled', async () => {
+it('keeps production signup available when test mail and HQC are enabled', async () => {
+  jest.mocked(isExperimentalHqcEnabled).mockReturnValue(true);
   await mount(true);
   await press('onboarding-domain-production');
   await enterUsername('longusername');
@@ -227,22 +231,29 @@ it('creates long test names without payment assets or checkout', async () => {
   expect(fetchPaymentOrderStatus).not.toHaveBeenCalled();
 });
 
-it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode', async () => {
+it.each(['dilithium', 'sphincs'])('uses the %s HQC profile and the test domain when HQC is selected', async signing => {
   jest.mocked(isExperimentalHqcEnabled).mockReturnValue(true);
   const experimentalConfig = {...config(true), noLattices: true as const};
   const mnemonic = 'abandon '.repeat(23) + 'art';
-  jest.mocked(fetchEbpSignupConfig).mockResolvedValue(experimentalConfig);
+  jest.mocked(fetchEbpSignupConfig).mockImplementation(async (_, mode) =>
+    mode === NO_LATTICES_MAIL_MODE ? experimentalConfig : config(!!mode));
   jest.mocked(fetchPaymentOrderStatus).mockResolvedValue('confirmed');
   jest.mocked(validatePassword).mockReturnValue({ok: true, strength: 4});
   jest.mocked(createHdMnemonic).mockReturnValue(mnemonic);
   for (const value of ['0', 'b', '17', '1', '2', '3']) {
     jest.mocked(randomHex).mockReturnValueOnce(value);
   }
-  jest.mocked(getMailTestMode).mockResolvedValue(true);
+  jest.mocked(getMailTestMode).mockResolvedValue(signing === 'sphincs');
   await act(async () => { tree = renderer.create(<OnboardingWizardScreen />); });
-  expect(has('onboarding-use-current')).toBe(false);
+  expect(has('onboarding-use-current')).toBe(true);
+  expect(scheme('encryption-hqc').props.disabled).toBe(false);
+  await act(async () => {
+    scheme(`signing-${signing}`).props.onPress();
+    scheme('encryption-hqc').props.onPress();
+  });
   await press('onboarding-start');
   expect(has('onboarding-domain-production')).toBe(false);
+  expect(field('onboarding-username').props.label).toBe('Username (@test.pqpost.com)');
   await enterUsername('alice');
   await press('onboarding-address-next');
   await act(async () => {
@@ -276,7 +287,7 @@ it('forces a SPHINCS+ and HQC identity and the test domain in no-lattices mode',
   await act(async () => field('onboarding-quiz-24').props.onChangeText('24. art'));
   await press('onboarding-create');
   expect(fetchEbpSignupConfig).toHaveBeenCalledWith(PRODUCTION_KEY_SERVER, NO_LATTICES_MAIL_MODE);
-  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({mnemonic, profile: 'sphincs-hqc'}));
+  expect(createHdIdentity).toHaveBeenCalledWith(expect.objectContaining({mnemonic, profile: `${signing}-hqc`}));
   expect(recoverTestPaymentOrder).not.toHaveBeenCalled();
   expect(createTestPaymentOrder).toHaveBeenCalledWith(expect.objectContaining({username: 'alice', domain: TEST_MAIL_DOMAIN}));
   expect(unlockIdentity).toHaveBeenCalledTimes(1);

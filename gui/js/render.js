@@ -305,11 +305,7 @@ export function renderHqcSetting() {
   for (const option of document.querySelectorAll("[data-hqc-profile]")) {
     option.hidden = option.disabled = !enabled;
   }
-  if (profile) {
-    if (enabled) profile.value = "sphincs-hqc";
-    else if (profile.value === "sphincs-hqc" || !profile.value) profile.value = "dilithium";
-    profile.disabled = enabled;
-  }
+  if (profile?.selectedOptions[0]?.disabled) profile.value = "dilithium";
 }
 
 export function renderContext() {

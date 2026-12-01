@@ -60,6 +60,13 @@ export function hdEncryptionKeyType(profile: HdProfile): EncryptionKeyOptions {
   return "kyber";
 }
 
+export function hdProfileForKeyTypes(
+  signing: SigningKeyOptions,
+  encryption: EncryptionKeyOptions,
+): HdProfile {
+  return encryption === "kyber" ? signing : `${signing}-${encryption}`;
+}
+
 export function profileToIndex(profile: HdProfile): number {
   return PROFILE_INDEX[profile];
 }

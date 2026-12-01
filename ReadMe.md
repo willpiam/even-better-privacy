@@ -174,16 +174,17 @@ profile with the recovery path. [EBP-HD specification](docs/ebp-hd-spec.md)
 
 #### Experimental HQC
 
-Enable **No lattices - experimental** in the desktop or mobile settings, or
-run `ebp settings no-lattices on` in the CLI. New identities use SPHINCS+
-(SLH-DSA) and HQC-5, the largest HQC parameter set. HD creation and discovery
-use the `sphincs-hqc` profile. Experimental identities have `ebp_testsh`
-fingerprints and can register hosted email only at `test.pqpost.com`.
-These test accounts may be removed when HQC changes.
+PQPost signup lets you choose ML-DSA (Dilithium) or SLH-DSA (SPHINCS+) for
+signing, and ML-KEM-1024, FrodoKEM-1344-SHAKE, or HQC-5 for key encapsulation.
+Enable **Allow experimental HQC** in desktop or mobile settings to select
+HQC-5. Its profiles use `ebp_testdh` and `ebp_testsh` fingerprints and can
+register hosted email only at `test.pqpost.com`. These test accounts may be
+removed when HQC changes. In the CLI, `ebp settings no-lattices on` selects
+SPHINCS+ and HQC-5 for new identities.
 
 The wire variant `hqc_5_v5_1` pins the HQC team's November 2026 v5.1
-specification while NIST standardization is pending. Key servers accept this
-experimental profile by default. Set `EBP_ENABLE_HQC=false` to pause new
+specification while NIST standardization is pending. Key servers accept these
+experimental profiles by default. Set `EBP_ENABLE_HQC=false` to pause new
 experimental registrations. [Experimental mailbox retirement](docs/pqpost-privacy-operations.md#experimental-hqc-mailboxes)
 [HQC specification](https://pqc-hqc.org/doc/hqc_specifications_v5.1.pdf), [NIST selection](https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection)
 

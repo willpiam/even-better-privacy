@@ -15,9 +15,11 @@ import {
   lookupVerifiedManagedEmail,
 } from '../services/mail/ebpSignup';
 import {managedMailboxRestoreHint} from '../services/mail/ebpSignupLogic';
-import type {HdChange, HdProfile} from '../ebpCore';
+import type {HdChange} from '../ebpCore';
+import {hdProfileForKeyTypes} from '../../../core/HdPath';
+import type {EncryptionKeyOptions, SigningKeyOptions} from '../../../core/Keys';
 import {isExperimentalHqcEnabled} from '../../../core/Hqc';
-import {isExperimentalFingerprint, NO_LATTICES_PROFILE} from '../../../common/NoLattices';
+import {isExperimentalFingerprint} from '../../../common/NoLattices';
 
 async function managedMailboxHint(fingerprint: string): Promise<string> {
   const server = await getServerUrl();
@@ -33,6 +35,7 @@ import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import AppButton from '../components/AppButton';
 import SegmentedControl from '../components/SegmentedControl';
+import IdentityAlgorithmPicker from '../components/IdentityAlgorithmPicker';
 import SectionTitle from '../components/SectionTitle';
 import StatusBanner from '../components/StatusBanner';
 import BusyOverlay from '../components/BusyOverlay';
@@ -48,8 +51,8 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   const [mnemonic, setMnemonic] = useState('');
   const [confirmMnemonic, setConfirmMnemonic] = useState('');
   const [passphrase, setPassphrase] = useState('');
-  const [signingType, setSigningType] = useState<'dilithium' | 'sphincs'>('dilithium');
-  const [encryptionType, setEncryptionType] = useState<'kyber' | 'frodokem'>('kyber');
+  const [signingType, setSigningType] = useState<SigningKeyOptions>('dilithium');
+  const [encryptionType, setEncryptionType] = useState<EncryptionKeyOptions>('kyber');
   const [change, setChange] = useState<HdChange>('external');
   const [overwrite, setOverwrite] = useState(false);
   const [account, setAccount] = useState('0');
@@ -62,13 +65,11 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
   const [busyMessage, setBusyMessage] = useState('Working…');
   const [experimentalHqc, setExperimentalHqc] = useState(isExperimentalHqcEnabled);
   useFocusEffect(useCallback(() => {
-    setExperimentalHqc(isExperimentalHqcEnabled());
+    const enabled = isExperimentalHqcEnabled();
+    setExperimentalHqc(enabled);
+    if (!enabled) setEncryptionType(value => value === 'hqc' ? 'kyber' : value);
   }, []));
-  const profile: HdProfile = experimentalHqc
-    ? NO_LATTICES_PROFILE
-    : encryptionType === 'frodokem'
-    ? `${signingType}-frodokem`
-    : signingType;
+  const profile = hdProfileForKeyTypes(signingType, encryptionType);
 
   const onGenerate = () => {
     const next = createHdMnemonic(256);
@@ -255,33 +256,13 @@ export default function HdCreateScreen({navigation}: Props): JSX.Element {
         onChangeText={setPassword}
         secureTextEntry
       />
-      {experimentalHqc ? (
-        <>
-          <SectionTitle>Identity profile</SectionTitle>
-          <Text style={styles.changeHint}>SPHINCS+ and HQC-5 (experimental)</Text>
-        </>
-      ) : (
-        <>
-          <SectionTitle>Signing algorithm</SectionTitle>
-          <SegmentedControl
-            value={signingType}
-            onChange={value => setSigningType(value as 'dilithium' | 'sphincs')}
-            options={[
-              {label: 'ML-DSA', value: 'dilithium'},
-              {label: 'SLH-DSA', value: 'sphincs'},
-            ]}
-          />
-          <SectionTitle>Encryption algorithm</SectionTitle>
-          <SegmentedControl
-            value={encryptionType}
-            onChange={value => setEncryptionType(value as 'kyber' | 'frodokem')}
-            options={[
-              {label: 'ML-KEM-1024', value: 'kyber'},
-              {label: 'FrodoKEM-1344', value: 'frodokem'},
-            ]}
-          />
-        </>
-      )}
+      <IdentityAlgorithmPicker
+        signing={signingType}
+        encryption={encryptionType}
+        onSigningChange={setSigningType}
+        onEncryptionChange={setEncryptionType}
+        allowHqc={experimentalHqc}
+      />
       <SectionTitle>Change chain</SectionTitle>
       <Text style={styles.changeHint}>
         Internal/recovery identities are not for publication. Discover uses the

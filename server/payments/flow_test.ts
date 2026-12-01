@@ -146,7 +146,7 @@ Deno.test({
         db,
       );
       assertEquals(wrongIdentity.status, 400);
-      assert((await wrongIdentity.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+      assert((await wrongIdentity.json()).error.includes("requires an HQC-5 identity"));
       assertEquals(await db.query("SELECT order_id FROM mail_payment_orders"), []);
       const testOrder = await handlePaymentCreate(post(testRequest, true), db);
       assertEquals(testOrder.status, 200);

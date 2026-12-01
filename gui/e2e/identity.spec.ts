@@ -151,11 +151,16 @@ async function expectServerIdentitiesNotContains(
   await expect(page.locator("#server-identities-list")).not.toContainText(text);
 }
 
-test("no-lattices mode locks key choices and survives a reload", async ({ page }) => {
+test("the HQC setting survives a reload and offers HQC test signup", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("ebp.onboarding.dismissed", "1"));
-  await page.route("**/api/v1/mail/ebp-signup/config?**", route => route.fulfill({
-    json: { enabled: false },
-  }));
+  await page.route("**/api/v1/mail/ebp-signup/config?**", route => {
+    const experimental = new URL(route.request().url()).searchParams.get("mode") === "no-lattices";
+    return route.fulfill({
+      json: experimental
+        ? { enabled: true, domain: "test.pqpost.com", noLattices: true }
+        : { enabled: true, domain: "pqpost.com" },
+    });
+  });
   await page.goto("/#settings");
   await expandSection(page, "Identity");
   const toggle = page.locator("#settings-experimental-hqc");
@@ -173,7 +178,7 @@ test("no-lattices mode locks key choices and survives a reload", async ({ page }
     await expect(page.locator("#gen-signing")).toBeDisabled();
     await expect(page.locator("#gen-encryption")).toHaveValue("hqc");
     await expect(page.locator("#gen-encryption")).toBeDisabled();
-    await expect(page.locator("#hd-profile")).toHaveValue("sphincs-hqc");
+    await expect(page.locator('#hd-profile option[value="dilithium-hqc"]')).toHaveJSProperty("disabled", false);
     const rejected = await page.evaluate(async (password) => {
       const { token } = await (await fetch("/api/v1/csrf-token")).json();
       const response = await fetch("/api/v1/identity/generate", {
@@ -191,12 +196,25 @@ test("no-lattices mode locks key choices and survives a reload", async ({ page }
     await submitPassword(page);
     await expect(page.locator("#identity-list")).toContainText(name);
     await expect(page.locator("#ctx-fingerprint")).toHaveText(/^ebp_testsh1/);
+    await page.locator("#identities-open-onboarding").click();
+    const kem = page.locator("#onboarding-encryption");
+    await expect(kem).toHaveValue("kyber");
+    await expect(kem.locator('option[value="hqc"]')).toHaveJSProperty("disabled", false);
+    await kem.selectOption("hqc");
+    await page.locator("#onboarding-start").click();
+    await expect(page.locator("#onboarding-domain")).toHaveText("@test.pqpost.com");
+    await page.locator('[data-step="address"]').getByRole("button", { name: "Back" }).click();
+    await kem.selectOption("kyber");
+    await page.locator("#onboarding-start").click();
+    await expect(page.locator("#onboarding-domain")).toHaveText("@pqpost.com");
+    await page.locator('[data-step="address"]').getByRole("button", { name: "Back" }).click();
   } finally {
-    await page.locator('[data-page="settings"]').click();
-    await expandSection(page, "Identity");
-    const reset = page.waitForResponse(res => res.url().endsWith("/settings/hqc") && res.ok());
-    await toggle.uncheck();
-    await reset;
+    const { token } = await (await page.request.get("/api/v1/csrf-token")).json();
+    const reset = await page.request.post("/api/v1/settings/hqc", {
+      headers: { "x-ebp-csrf": token },
+      data: { enabled: false },
+    });
+    expect(reset.ok()).toBe(true);
   }
 });
 

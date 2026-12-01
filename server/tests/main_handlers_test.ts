@@ -104,7 +104,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "HQC publication requires SPHINCS+, preserves the test fingerprint, and can be paused",
+  name: "HQC publication supports both signature schemes, preserves test fingerprints, and can be paused",
   // The SQLite FFI library stays loaded for the lifetime of the test process.
   sanitizeResources: false,
   async fn() {
@@ -125,9 +125,11 @@ Deno.test({
         assertEquals(paused.status, 400);
         assertEquals((await paused.json()).error, "Experimental HQC is disabled on this server.");
         Deno.env.delete("EBP_ENABLE_HQC");
-        const lattice = await register(identityRegistrationPayload(new Identity("dilithium", "hqc")));
-        assertEquals(lattice.status, 400);
-        assert((await lattice.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+        const dilithium = identityRegistrationPayload(new Identity("dilithium", "hqc"));
+        assert(dilithium.fingerprint.startsWith("ebp_testdh1"));
+        const lattice = await register(dilithium);
+        assertEquals(lattice.status, 200);
+        assertEquals((await lattice.json()).fingerprint, dilithium.fingerprint);
         const response = await register();
         assertEquals(response.status, 200);
         assertEquals((await response.json()).fingerprint, summary.fingerprint);

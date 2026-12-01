@@ -3,7 +3,7 @@ import { SphincsSigningKey } from "../../core/Sphincs.ts";
 import { isValidFingerprintBech32 } from "../../core/Fingerprint.ts";
 import { externalIdentityFromEmbeddedRecord } from "../../core/EmbeddedIdentity.ts";
 import { isEncryptionKeyType } from "../../core/KemProfiles.ts";
-import { isNoLatticesIdentity, NO_LATTICES_IDENTITY_REQUIRED } from "../../common/NoLattices.ts";
+import { HQC_IDENTITY_REQUIRED, isExperimentalHqcIdentity } from "../../common/NoLattices.ts";
 import {
   buildMessageHashEnvelopeFromHash,
   sha256Hex,
@@ -175,8 +175,8 @@ export async function handlePostIdentity(
     if (!experimentalHqcRegistrationEnabled()) {
       return json({ error: "Experimental HQC is disabled on this server." }, 400);
     }
-    if (!isNoLatticesIdentity({ signingKeyType, encryptionKeyType, encryptionKeyDetails, fingerprint })) {
-      return json({ error: NO_LATTICES_IDENTITY_REQUIRED }, 400);
+    if (!isExperimentalHqcIdentity({ encryptionKeyType, encryptionKeyDetails, fingerprint })) {
+      return json({ error: HQC_IDENTITY_REQUIRED }, 400);
     }
   }
 

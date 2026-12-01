@@ -3,15 +3,15 @@ import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {colors, layout, radius, typography} from '../theme/tokens';
 import {usePlaceTheme} from '../theme/PlaceTheme';
 
-export default function SegmentedControl({
+export default function SegmentedControl<Value extends string>({
   options,
   value,
   onChange,
   testID,
 }: {
-  options: {label: string; value: string}[];
-  value: string;
-  onChange: (value: string) => void;
+  options: {label: string; value: Value; disabled?: boolean}[];
+  value: Value;
+  onChange: (value: Value) => void;
   testID?: string;
 }): JSX.Element {
   const theme = usePlaceTheme();
@@ -23,13 +23,15 @@ export default function SegmentedControl({
           <Pressable
             key={option.value}
             testID={testID ? `${testID}-${option.value}` : undefined}
+            disabled={option.disabled}
             onPress={() => onChange(option.value)}
             accessibilityRole="button"
-            accessibilityState={{selected: active}}
+            accessibilityState={{selected: active, disabled: option.disabled}}
             style={({pressed}) => [
               styles.item,
               active && {backgroundColor: theme.pale},
               !active && pressed && {backgroundColor: theme.soft},
+              option.disabled && styles.itemDisabled,
             ]}>
             <Text
               style={[
@@ -62,6 +64,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm - 2,
     alignItems: 'center',
   },
+  itemDisabled: {opacity: 0.5},
   label: {
     fontSize: typography.caption,
     fontWeight: '500',

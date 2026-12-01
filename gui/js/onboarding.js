@@ -8,6 +8,8 @@ const FIRST_RUN_DISMISSED_KEY = "ebp.onboarding.dismissed";
 const STEPS = ["welcome", "address", "publication", "password", "phrase", "confirm", "create", "done"];
 const QUIZ_WORDS = 3;
 const USERNAME_PATTERN = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
+const TEST_MAIL_DOMAIN = "test.pqpost.com";
+const HQC_MAIL_MODE = "no-lattices";
 
 const modal = document.getElementById("onboarding-modal");
 const $ = (id) => document.getElementById(id);
@@ -18,6 +20,9 @@ let passwordRequest;
 const wizard = {
   server: "",
   domain: "",
+  mailMode: "production",
+  productionConfig: null,
+  profile: "dilithium",
   username: "",
   usernameOk: false,
   emailPublication: null,
@@ -43,6 +48,10 @@ const wizard = {
 
 function serverUrl() {
   return state.server || DEFAULT_SERVER_URL;
+}
+
+function signupQuery(params = {}) {
+  return new URLSearchParams({ server: wizard.server, mode: wizard.mailMode, ...params });
 }
 
 function mailboxTermsAccepted() {
@@ -99,7 +108,7 @@ function setHint(id, text, kind = "") {
 }
 
 function selectedIdentityName() {
-  if (state.experimentalHqc && !state.currentFingerprint?.startsWith("ebp_testsh1")) return "";
+  if (state.currentFingerprint?.startsWith("ebp_test") && !state.experimentalHqc) return "";
   const name = state.currentIdentity;
   return typeof name === "string" && name.trim() ? name.trim() : "";
 }
@@ -109,11 +118,16 @@ function setKeysTaskVisible(visible) {
   if (li) li.hidden = !visible;
 }
 
-function syncUseCurrentButton(signupReady) {
+function syncStartButtons() {
+  const productionReady = wizard.productionConfig?.enabled && wizard.productionConfig.domain;
+  const ready = wizard.productionConfig !== null && !wizard.running;
+  $("onboarding-signing").disabled = wizard.running;
+  $("onboarding-encryption").disabled = wizard.running;
+  $("onboarding-start").disabled = !ready || !(productionReady || $("onboarding-encryption").value === "hqc");
   const btn = $("onboarding-use-current");
   const available = Boolean(selectedIdentityName());
   btn.hidden = !available;
-  btn.disabled = !available || !signupReady;
+  btn.disabled = !ready || !available || !(productionReady || state.currentFingerprint?.startsWith("ebp_test"));
 }
 
 function resetWizard() {
@@ -162,32 +176,33 @@ export async function openOnboarding() {
   resetWizard();
   wizard.server = serverUrl();
   wizard.domain = "";
+  wizard.mailMode = "production";
+  wizard.productionConfig = null;
   wizard.mailboxTerms = undefined;
+  $("onboarding-signing").value = "dilithium";
+  const encryption = $("onboarding-encryption");
+  encryption.value = "kyber";
+  encryption.querySelector('[value="hqc"]').disabled = !state.experimentalHqc;
+  $("onboarding-hqc-hint").textContent = state.experimentalHqc
+    ? "HQC-5 mailboxes use test.pqpost.com."
+    : "Enable experimental HQC in Settings to use HQC-5 at test.pqpost.com.";
   showStep("welcome");
-  syncUseCurrentButton(false);
+  syncStartButtons();
   modal.classList.add("active");
-  const startBtn = $("onboarding-start");
-  startBtn.disabled = true;
   try {
-    const config = await api(
-      `/mail/ebp-signup/config?server=${encodeURIComponent(wizard.server)}`,
-    );
+    const config = await api(`/mail/ebp-signup/config?${signupQuery()}`);
+    wizard.productionConfig = config;
     if (!config?.enabled || !config.domain) {
-      void renderPendingSignups();
       $("onboarding-unavailable").textContent =
         "This key server doesn't offer EBP email addresses yet. You can still create keys and connect an existing mailbox manually.";
-      return;
     }
-    wizard.domain = config.domain;
-    wizard.mailboxTerms = config.mailboxTerms;
-    $("onboarding-domain").textContent = `@${config.domain}`;
-    startBtn.disabled = false;
-    syncUseCurrentButton(true);
-    void renderPendingSignups();
   } catch (err) {
-    void renderPendingSignups();
+    wizard.productionConfig = { enabled: false };
     $("onboarding-unavailable").textContent =
       `Couldn't reach the key server (${err.message}).`;
+  } finally {
+    syncStartButtons();
+    void renderPendingSignups();
   }
 }
 
@@ -216,7 +231,7 @@ async function renderPendingSignups() {
     if (generation !== pendingGeneration) return [];
     const entries = [];
     container.replaceChildren();
-    for (const {signup, email, action, reason, unknown} of results) {
+    for (const {signup, email, action, reason, unknown, experimentalHqc} of results) {
       if (action === "completed" || action === "cancelled") {
         try {
           removePendingSignup(localStorage, signup, action === "cancelled" ? "cancelled" : "1", false);
@@ -248,6 +263,7 @@ async function renderPendingSignups() {
           Object.assign(wizard, signup, {
             usernameOk: true, identityCreated: true, useExistingIdentity: true,
             published: false, paid: true, password: "", mnemonic: "", resuming: true,
+            mailMode: experimentalHqc ? HQC_MAIL_MODE : signup.domain === TEST_MAIL_DOMAIN ? "test" : "production",
             emailPublication: signup.emailPublication ?? null,
             publicationNoticeVersion: signup.publicationNoticeVersion,
             acceptedMailboxTermsVersion: signup.acceptedMailboxTermsVersion,
@@ -344,6 +360,7 @@ function localUsernameError(username) {
 
 function onUsernameInput() {
   const username = $("onboarding-username").value.trim().toLowerCase();
+  const seq = ++wizard.checkSeq;
   wizard.usernameOk = false;
   wizard.paid = false;
   $("onboarding-payment-wrap").hidden = true;
@@ -359,11 +376,10 @@ function onUsernameInput() {
     return;
   }
   setHint("onboarding-username-hint", "Checking…");
-  const seq = ++wizard.checkSeq;
   wizard.checkTimer = setTimeout(async () => {
     try {
       const res = await api(
-        `/mail/ebp-signup/username?u=${encodeURIComponent(username)}&server=${encodeURIComponent(wizard.server)}`,
+        `/mail/ebp-signup/username?${signupQuery({ u: username })}`,
       );
       if (seq !== wizard.checkSeq) return;
       if (res.available) {
@@ -372,7 +388,7 @@ function onUsernameInput() {
         $("onboarding-address-next").disabled = false;
         setHint("onboarding-username-hint", `${wizard.username}@${wizard.domain} is available`, "ok");
       } else if (res.purchasable) {
-        const config = await api(`/mail/ebp-payment/config?server=${encodeURIComponent(wizard.server)}`);
+        const config = await api(`/mail/ebp-payment/config?${signupQuery()}`);
         if (seq !== wizard.checkSeq) return;
         if (!config.enabled || !Array.isArray(config.assets) || !config.assets.length) throw new Error("Payment is not available.");
         const select = $("onboarding-payment-asset");
@@ -540,6 +556,7 @@ async function createIdentity() {
           name,
           mnemonic: wizard.mnemonic,
           password: wizard.password,
+          profile: wizard.profile,
           enforcePasswordPolicy: state.enforcePasswordPolicy,
         }),
       });
@@ -561,6 +578,7 @@ async function signupMailbox(password) {
       password,
       username: wizard.username,
       server: wizard.server,
+      domain: wizard.domain,
       emailPublication: wizard.emailPublication,
       publicationNoticeVersion: wizard.publicationNoticeVersion,
       acceptedMailboxTermsVersion: wizard.mailboxTerms ? wizard.acceptedMailboxTermsVersion : undefined,
@@ -568,17 +586,42 @@ async function signupMailbox(password) {
   });
 }
 
-function startWithCurrentIdentity() {
-  const name = selectedIdentityName();
-  if (!name) return;
-  wizard.useExistingIdentity = true;
-  wizard.identityName = name;
-  wizard.identityCreated = true;
-  wizard.published = false;
-  wizard.password = "";
-  wizard.mnemonic = "";
-  setKeysTaskVisible(false);
-  showStep("address");
+async function startSignup(useExisting = false) {
+  const name = useExisting ? selectedIdentityName() : "";
+  if (wizard.running || (useExisting && !name)) return;
+  const signing = $("onboarding-signing").selectedOptions[0];
+  const encryption = $("onboarding-encryption").selectedOptions[0];
+  const experimental = useExisting ? state.currentFingerprint?.startsWith("ebp_test") : encryption.value === "hqc";
+  if (experimental && !state.experimentalHqc) return;
+  wizard.running = true;
+  syncStartButtons();
+  try {
+    const config = experimental
+      ? await api(`/mail/ebp-signup/config?${signupQuery({ mode: HQC_MAIL_MODE })}`)
+      : wizard.productionConfig;
+    if (!modal.classList.contains("active")) return;
+    if (experimental && (!config?.enabled || !config.noLattices || config.domain !== TEST_MAIL_DOMAIN)) {
+      throw new Error("This key server does not offer HQC addresses at test.pqpost.com.");
+    }
+    if (!config?.enabled || !config.domain) return;
+    resetWizard();
+    wizard.domain = config.domain;
+    wizard.mailMode = experimental ? HQC_MAIL_MODE : "production";
+    wizard.mailboxTerms = config.mailboxTerms;
+    wizard.profile = encryption.value === "kyber" ? signing.value : `${signing.value}-${encryption.value}`;
+    wizard.useExistingIdentity = useExisting;
+    wizard.identityName = name;
+    wizard.identityCreated = useExisting;
+    $("onboarding-domain").textContent = `@${wizard.domain}`;
+    $("onboarding-recovery-schemes").textContent = `Save ${signing.textContent} and ${encryption.textContent} with the phrase so you can choose the same schemes during recovery.`;
+    setKeysTaskVisible(!useExisting);
+    showStep("address");
+  } catch (err) {
+    $("onboarding-unavailable").textContent = err.message;
+  } finally {
+    wizard.running = false;
+    syncStartButtons();
+  }
 }
 
 function isUnlockError(message) {
@@ -608,7 +651,7 @@ async function runCreateSteps() {
   $("onboarding-create-error").textContent = "";
   $("onboarding-retry").style.display = "none";
   try {
-    const config = await api(`/mail/ebp-signup/config?server=${encodeURIComponent(wizard.server)}`);
+    const config = await api(`/mail/ebp-signup/config?${signupQuery()}`);
     if (!config?.enabled || config.domain !== wizard.domain) {
       throw new Error("The key server no longer offers this signup domain.");
     }
@@ -659,7 +702,7 @@ async function runCreateSteps() {
         const [network, asset] = JSON.parse($("onboarding-payment-asset").value);
         const order = await api("/mail/ebp-payment/order", { method: "POST", body: JSON.stringify({
           identity: wizard.identityName, password: actionPassword, username: wizard.username,
-          server: wizard.server, network, asset, emailPublication: wizard.emailPublication,
+          server: wizard.server, domain: wizard.domain, network, asset, emailPublication: wizard.emailPublication,
         }) });
         wizard.orderId = order.orderId;
         actionPassword = undefined;
@@ -822,15 +865,9 @@ export function initOnboarding({ navigateTo }) {
     }
     closeOnboarding();
   });
-  $("onboarding-start").addEventListener("click", () => {
-    resetWizard();
-    showStep("address");
-  });
-  $("onboarding-use-current").addEventListener("click", () => {
-    if ($("onboarding-use-current").disabled) return;
-    resetWizard();
-    startWithCurrentIdentity();
-  });
+  $("onboarding-encryption").addEventListener("change", syncStartButtons);
+  $("onboarding-start").addEventListener("click", () => void startSignup());
+  $("onboarding-use-current").addEventListener("click", () => void startSignup(true));
   $("onboarding-username").addEventListener("input", onUsernameInput);
   const afterAddress = () => {
     if (!wizard.usernameOk) return;

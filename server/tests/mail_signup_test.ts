@@ -303,7 +303,11 @@ Deno.test({
   },
 });
 
-Deno.test("experimental mailbox provisioning isolates the HQC variant and production domain", async () => {
+Deno.test("experimental mailbox provisioning isolates the HQC variant and production domain", {
+  // The SQLite library stays loaded and closeDb stops the shared rate-limit timer.
+  sanitizeResources: false,
+  sanitizeOps: false,
+}, async () => {
   const previous = Deno.env.get("EBP_ENABLE_HQC");
   const headers = { [MAIL_MODE_HEADER]: NO_LATTICES_MAIL_MODE };
   await setExperimentalHqcEnabled(true);
@@ -315,14 +319,15 @@ Deno.test("experimental mailbox provisioning isolates the HQC variant and produc
       assertEquals({ enabled, domain, noLattices }, { enabled: true, domain: TEST_MAIL_DOMAIN, noLattices: true });
 
       const normal = await registerIdentity(mod);
-      const experimental = await registerIdentity(mod, new Identity("sphincs", "hqc"));
+      const experimental = await registerIdentity(mod, new Identity("dilithium", "hqc"));
+      assert(experimental.fingerprint.startsWith("ebp_testdh1"));
       const username = "experimentbox";
       const wrongDomain = await signup(mod, experimental, username);
       assertEquals(wrongDomain.status, 400);
       assert((await wrongDomain.json()).error.includes("only register @test.pqpost.com"));
       const wrongIdentity = await signup(mod, normal, username, 0, headers);
       assertEquals(wrongIdentity.status, 400);
-      assert((await wrongIdentity.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+      assert((await wrongIdentity.json()).error.includes("requires an HQC-5 identity"));
 
       const db = await mod.getDbForTests();
       const setVariant = async (variant: string) => {
@@ -332,7 +337,7 @@ Deno.test("experimental mailbox provisioning isolates the HQC variant and produc
       await setVariant("hqc_retired_fixture");
       const retired = await signup(mod, experimental, username, 0, headers);
       assertEquals(retired.status, 400);
-      assert((await retired.json()).error.includes("requires a SPHINCS+ and HQC-5 identity"));
+      assert((await retired.json()).error.includes("requires an HQC-5 identity"));
       assertEquals(stalwart.calls, []);
       assertEquals(await db.query("SELECT id FROM mailboxes"), []);
 
