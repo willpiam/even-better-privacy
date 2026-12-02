@@ -23,7 +23,6 @@ import Screen from '../components/Screen';
 import Card from '../components/Card';
 import ContactListRow from '../components/ContactListRow';
 import ListRow from '../components/ListRow';
-import SectionTitle from '../components/SectionTitle';
 import StatusBanner from '../components/StatusBanner';
 import BusyOverlay from '../components/BusyOverlay';
 import ImportContactModal from '../components/ImportContactModal';
@@ -31,7 +30,7 @@ import FetchContactModal from '../components/FetchContactModal';
 import BrowseContactsModal from '../components/BrowseContactsModal';
 import {colors, layout, radius, spacing, typography} from '../theme/tokens';
 import {statusKind} from '../theme/statusKind';
-import PlaceHeader from '../components/PlaceHeader';
+import FoxArt from '../components/FoxArt';
 import AppIcon from '../components/AppIcon';
 import {usePlaceTheme} from '../theme/PlaceTheme';
 
@@ -41,7 +40,7 @@ export default function ContactsScreen({navigation}: Props): JSX.Element {
   const theme = usePlaceTheme();
   const canReceiveNfc = useContactNfcCapability('receive');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [contacts, setContacts] = useState<StoredContact[]>([]);
+  const [contacts, setContacts] = useState<StoredContact[] | null>(null);
   const [importVisible, setImportVisible] = useState(false);
   const [fetchVisible, setFetchVisible] = useState(false);
   const [browseVisible, setBrowseVisible] = useState(false);
@@ -87,13 +86,18 @@ export default function ContactsScreen({navigation}: Props): JSX.Element {
             (pressed || menuOpen) && {backgroundColor: theme.pale},
           ]}
           onPress={() => setMenuOpen(open => !open)}>
-          <AppIcon name="plus" color={theme.accent} />
+          <AppIcon name="plus" size={18} color={theme.accent} />
+          <Text style={[styles.headerLabel, {color: theme.accent}]}>
+            Add contact
+          </Text>
         </Pressable>
       ),
     });
   }, [navigation, menuOpen, theme.accent, theme.pale]);
 
-  const contactFingerprints = new Set(contacts.map(c => c.contact.fingerprint));
+  const contactFingerprints = new Set(
+    contacts?.map(c => c.contact.fingerprint),
+  );
 
   const onImport = async (json: string, name?: string) => {
     await importContact(json, name);
@@ -183,22 +187,25 @@ export default function ContactsScreen({navigation}: Props): JSX.Element {
         accessibilityElementsHidden={menuOpen}
         importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}
         ListHeaderComponent={
-          <View style={styles.intro}>
-            <PlaceHeader
-              title="Your people"
-              subtitle="People whose public identities you’ve saved."
-            />
-            <StatusBanner message={status} kind={statusKind(status)} />
-            <SectionTitle>{`Local contacts · ${contacts.length}`}</SectionTitle>
-          </View>
+          status ? (
+            <View style={styles.intro}>
+              <StatusBanner message={status} kind={statusKind(status)} />
+            </View>
+          ) : null
         }
         ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>No contacts yet.</Text>
-            <Text style={styles.empty}>
-              Use + to import a contact or find their identity on your server.
-            </Text>
-          </View>
+          contacts ? (
+            <View style={styles.emptyState}>
+              <FoxArt place="contacts" size={132} />
+              <Text accessibilityRole="header" style={styles.emptyTitle}>
+                No contacts yet.
+              </Text>
+              <Text style={styles.empty}>
+                Add a contact by scanning their QR code, importing a file, or
+                looking up their identity.
+              </Text>
+            </View>
+          ) : null
         }
         renderItem={({item, index}) => (
           <ContactListRow
@@ -206,7 +213,7 @@ export default function ContactsScreen({navigation}: Props): JSX.Element {
             contact={storedContactToLike(item)}
             badge={item.contact.revoked ? 'Revoked' : undefined}
             badgeVariant={item.contact.revoked ? 'danger' : 'default'}
-            showDivider={index < contacts.length - 1}
+            showDivider={index + 1 < (contacts?.length ?? 0)}
             onPress={() =>
               navigation.navigate('ContactDetail', {name: item.name})
             }
@@ -268,16 +275,18 @@ const styles = StyleSheet.create({
   intro: {
     paddingHorizontal: layout.gutter,
     paddingVertical: spacing.md,
-    gap: spacing.md,
   },
-  emptyState: {padding: layout.gutter, gap: spacing.sm},
+  emptyState: {alignItems: 'center', padding: layout.gutter, gap: spacing.sm},
   headerAction: {
-    minWidth: layout.controlHeight,
     minHeight: layout.controlHeight,
+    maxWidth: 164,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.sm,
+    flexDirection: 'row',
+    gap: spacing.xs,
     alignItems: 'center',
-    justifyContent: 'center',
   },
+  headerLabel: {fontSize: typography.body, fontWeight: '600', flexShrink: 1},
   menu: {
     position: 'absolute',
     top: 0,
@@ -295,5 +304,5 @@ const styles = StyleSheet.create({
     fontSize: typography.title,
     fontWeight: '600',
   },
-  empty: {color: colors.muted, fontSize: typography.body},
+  empty: {color: colors.muted, fontSize: typography.body, textAlign: 'center'},
 });

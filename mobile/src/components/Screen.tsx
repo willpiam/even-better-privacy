@@ -9,12 +9,14 @@ export default function Screen({
   style,
   contentStyle,
   scrollRef,
+  footer,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
   style?: ViewStyle;
   contentStyle?: ViewStyle;
   scrollRef?: React.Ref<ScrollView>;
+  footer?: React.ReactNode;
 }): JSX.Element {
   if (scroll) {
     return (
@@ -26,6 +28,7 @@ export default function Screen({
           keyboardShouldPersistTaps="handled">
           {children}
         </ScrollView>
+        {footer}
       </SafeAreaView>
     );
   }
@@ -35,6 +38,7 @@ export default function Screen({
       <View style={[styles.content, styles.flex, contentStyle]}>
         {children}
       </View>
+      {footer}
     </SafeAreaView>
   );
 }

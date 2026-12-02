@@ -101,9 +101,11 @@ function SendSnackbar({
 export default function MailSendProvider({
   children,
   recover,
+  showNotifications,
 }: {
   children: React.ReactNode;
   recover: (id: string) => void;
+  showNotifications: boolean;
 }) {
   const [queue] = useState(() =>
     createSendQueue(async (draft, onProgress) => {
@@ -134,6 +136,7 @@ export default function MailSendProvider({
           style={[
             styles.notifications,
             {bottom: Math.max(insets.bottom, 12) + 76},
+            !showNotifications && styles.hidden,
           ]}
           keyboardShouldPersistTaps="handled">
           {jobs.map(job => (
@@ -147,6 +150,7 @@ export default function MailSendProvider({
 const styles = StyleSheet.create({
   root: {flex: 1},
   notifications: {position: 'absolute', left: 12, right: 12, maxHeight: '45%'},
+  hidden: {display: 'none'},
   snackbar: {
     flexDirection: 'row',
     alignItems: 'center',

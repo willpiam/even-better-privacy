@@ -1,5 +1,14 @@
-import React, {useRef, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import React, {useCallback, useRef, useState} from 'react';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
+import {useHeaderHeight} from '@react-navigation/elements';
 import {
   errorCodes,
   isErrorWithCode,
@@ -17,10 +26,16 @@ import Screen from '../../components/Screen';
 import TextField from '../../components/TextField';
 import AppButton from '../../components/AppButton';
 import {getCurrentIdentityRequired} from '../../services/storage';
-import {resolveSelectedAccount} from '../../services/mail/accountStore';
+import {
+  readMailStore,
+  resolveSelectedAccount,
+  resolveSelectedAccountId,
+} from '../../services/mail/accountStore';
 import {useMailSendQueue} from '../../components/MailSendProvider';
-import {rejectEncryptedMailAttachments} from '../../services/mail/ebpMailLogic';
-import {ENCRYPTED_MAIL_ATTACHMENT_ERROR} from '../../services/mail/ebpMailLogic';
+import {
+  ENCRYPTED_MAIL_ATTACHMENT_ERROR,
+  rejectEncryptedMailAttachments,
+} from '../../services/mail/ebpMailLogic';
 import {
   chipsFromInitial,
   deriveComposeIntent,
@@ -31,13 +46,21 @@ import type {MailAttachmentPart} from '../../services/mail/mime';
 import {statusKind} from '../../theme/statusKind';
 import {MailIcon, mailColors} from './MailAppearance';
 import {places, PlaceThemeProvider} from '../../theme/PlaceTheme';
-import {radius, spacing, typography} from '../../theme/tokens';
+import {colors, layout, radius, spacing, typography} from '../../theme/tokens';
 import SectionTitle from '../../components/SectionTitle';
 
 type Props = NativeStackScreenProps<MailStackParamList, 'MailCompose'>;
+type ComposeSender = {identityName: string; accountId: string; email: string};
 
-const attachmentLimitMessage =
-  `Attachments can total up to ${MAX_MAIL_ATTACHMENT_BYTES / (1024 * 1024)} MiB per message.`;
+const attachmentLimitMessage = `Attachments can total up to ${
+  MAX_MAIL_ATTACHMENT_BYTES / (1024 * 1024)
+} MiB per message.`;
+const modeLabels = {
+  encrypted: 'EBP encrypted',
+  plaintext: 'Unencrypted email',
+  blocked: 'Review recipients',
+  empty: 'Add recipients',
+};
 
 function initialChips(params: Props['route']['params']): RecipientChip[] {
   if (!params?.to && !params?.recipientContact) {
@@ -61,13 +84,19 @@ export default function MailComposeScreen({
   const recovered = params?.draftId
     ? queue.getDraft(params.draftId)
     : undefined;
+  const draftIdentityName = recovered?.identityName;
+  const draftAccountId = recovered?.accountId;
+  const headerHeight = useHeaderHeight();
   const sending = useRef(false);
   const pickingAttachment = useRef(false);
   const [starting, setStarting] = useState(false);
+  const [sender, setSender] = useState<ComposeSender | null>(null);
+  const [senderError, setSenderError] = useState('');
   const {ensureUnlocked, unlockPrompt} = useIdentityUnlock();
   const [chips, setChips] = useState<RecipientChip[]>(
     () => recovered?.chips ?? initialChips(params),
   );
+  const [recipientDraft, setRecipientDraft] = useState('');
   const [subject, setSubject] = useState(
     recovered?.subject ?? params?.subject ?? '',
   );
@@ -80,6 +109,43 @@ export default function MailComposeScreen({
   );
   const inReplyTo = recovered?.inReplyTo ?? params?.inReplyTo;
   const references = recovered?.references ?? params?.references;
+
+  useFocusEffect(
+    useCallback(() => {
+      let focused = true;
+      setSender(null);
+      setSenderError('');
+      void (async () => {
+        try {
+          const identityName = await getCurrentIdentityRequired();
+          if (draftIdentityName && draftIdentityName !== identityName) {
+            throw new Error(
+              `Switch to ${draftIdentityName} to recover this message.`,
+            );
+          }
+          const store = await readMailStore(identityName);
+          const accountId = draftAccountId ?? resolveSelectedAccountId(store);
+          const account = store.accounts.find(item => item.id === accountId);
+          if (!account) throw new Error('No mail account configured');
+          if (focused) {
+            setSender({
+              identityName,
+              accountId: account.id,
+              email: account.config.fromEmail || account.config.username,
+            });
+          }
+        } catch (error) {
+          if (focused)
+            setSenderError(
+              error instanceof Error ? error.message : String(error),
+            );
+        }
+      })();
+      return () => {
+        focused = false;
+      };
+    }, [draftAccountId, draftIdentityName]),
+  );
 
   const pickAttachment = async () => {
     if (pickingAttachment.current) return;
@@ -109,11 +175,12 @@ export default function MailComposeScreen({
         throw new Error('Could not determine the attachment size.');
       }
       if (size > remaining) throw new Error(attachmentLimitMessage);
-      const contentBase64 = size === 0
-        ? ''
-        : await RNFS.read(path, size + 1, 0, 'base64');
+      const contentBase64 =
+        size === 0 ? '' : await RNFS.read(path, size + 1, 0, 'base64');
       if (Buffer.byteLength(contentBase64, 'base64') !== size) {
-        throw new Error('The attachment changed while it was being read. Choose it again.');
+        throw new Error(
+          'The attachment changed while it was being read. Choose it again.',
+        );
       }
       setAttachments(prev => [
         ...prev,
@@ -124,8 +191,13 @@ export default function MailComposeScreen({
         },
       ]);
     } catch (error) {
-      if (!isErrorWithCode(error) || error.code !== errorCodes.OPERATION_CANCELED) {
-        setStatus(error instanceof Error ? error.message : 'Could not attach the file.');
+      if (
+        !isErrorWithCode(error) ||
+        error.code !== errorCodes.OPERATION_CANCELED
+      ) {
+        setStatus(
+          error instanceof Error ? error.message : 'Could not attach the file.',
+        );
       }
     } finally {
       if (path) await RNFS.unlink(path).catch(() => {});
@@ -134,13 +206,25 @@ export default function MailComposeScreen({
   };
 
   const intent = deriveComposeIntent(chips);
+  const hasRecipientDraft = recipientDraft.trim() !== '';
+  const encrypted = intent.kind === 'encrypted';
+  const plaintext = intent.kind === 'plaintext';
+  const encryptedWithAttachments = encrypted && attachments.length > 0;
+  const canSend =
+    !!sender &&
+    !hasRecipientDraft &&
+    (encrypted || plaintext) &&
+    !encryptedWithAttachments;
 
   const onSend = async () => {
     if (sending.current) return;
     sending.current = true;
     setStarting(true);
+    setStatus('');
     let queued = false;
     try {
+      if (hasRecipientDraft)
+        throw new Error('Finish adding the recipient before sending.');
       if (intent.kind === 'empty' || intent.kind === 'blocked') {
         throw new Error(
           intent.kind === 'blocked'
@@ -148,21 +232,30 @@ export default function MailComposeScreen({
             : 'Add at least one recipient.',
         );
       }
-      if (intent.kind === 'encrypted')
-        rejectEncryptedMailAttachments(attachments);
+      if (encrypted) rejectEncryptedMailAttachments(attachments);
+      if (!sender)
+        throw new Error(senderError || 'Wait for the sender to load.');
       const identityName = await getCurrentIdentityRequired();
-      if (recovered && recovered.identityName !== identityName) {
+      if (identityName !== sender.identityName) {
         throw new Error(
-          `Switch to ${recovered.identityName} to recover this message.`,
+          'The active identity changed. Reopen the message to review the sender.',
         );
       }
+      Keyboard.dismiss();
       const unlocked = await ensureUnlocked(identityName);
       if (!unlocked) return;
-      const account = await resolveSelectedAccount(
-        unlocked,
-        recovered?.accountId,
-      );
+      const account = await resolveSelectedAccount(unlocked, draftAccountId);
       if (!account) throw new Error('No mail account configured');
+      const fromEmail =
+        account.account.config.fromEmail || account.account.config.username;
+      if (
+        account.account.id !== sender.accountId ||
+        fromEmail !== sender.email
+      ) {
+        throw new Error(
+          'The mail account changed. Reopen the message to review the sender.',
+        );
+      }
       queue.enqueue(
         {
           identityName: unlocked,
@@ -173,7 +266,7 @@ export default function MailComposeScreen({
           inReplyTo,
           references,
           attachments,
-          encrypted: intent.kind === 'encrypted',
+          encrypted,
         },
         params?.draftId,
       );
@@ -189,127 +282,173 @@ export default function MailComposeScreen({
     }
   };
 
-  const sendTitle =
-    intent.kind === 'encrypted'
-      ? 'Send EBP encrypted mail'
-      : intent.kind === 'plaintext'
-      ? 'Send unencrypted mail'
-      : 'Send';
-  const sendHint =
-    intent.kind === 'encrypted'
-      ? `The message body is encrypted for ${
-          chips.length === 1 ? 'the selected contact' : 'the selected contacts'
-        }.`
-      : intent.kind === 'plaintext'
-      ? 'Sending as plaintext. Tap a recipient to choose a contact and encrypt instead.'
-      : intent.kind === 'blocked'
-      ? intent.message
-      : 'Add recipients. Separate addresses with a comma.';
+  const sendLabel = encrypted
+    ? 'Send EBP encrypted mail'
+    : plaintext
+    ? 'Send unencrypted mail'
+    : 'Send';
+  const modeLabel = hasRecipientDraft
+    ? 'Finish adding recipient'
+    : modeLabels[intent.kind];
+  const unencrypted = plaintext && !hasRecipientDraft;
+  const sendMode = (
+    <View style={styles.footer}>
+      <StatusBanner
+        message={status || senderError}
+        kind={
+          senderError || status === ENCRYPTED_MAIL_ATTACHMENT_ERROR
+            ? 'error'
+            : statusKind(status)
+        }
+      />
+      <View style={styles.sendBar}>
+        <View style={[styles.sendContext, unencrypted && styles.unencrypted]}>
+          <MailIcon
+            name={encrypted && !hasRecipientDraft ? 'lock' : 'mail'}
+            color={unencrypted ? colors.danger : places.compose.accent}
+          />
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.modeLabel, unencrypted && styles.unencryptedText]}>
+            {modeLabel}
+          </Text>
+        </View>
+        <AppButton
+          title="Send"
+          accessibilityLabel={sendLabel}
+          testID="compose-send"
+          loading={starting}
+          onPress={onSend}
+          disabled={!canSend}
+        />
+      </View>
+    </View>
+  );
 
   return (
     <PlaceThemeProvider place="compose">
-      <Screen scroll>
-        {unlockPrompt}
-        {intent.kind === 'plaintext' ? (
-          <StatusBanner
-            kind="error"
-            message="This message will not be encrypted."
-          />
-        ) : null}
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={headerHeight}>
+        <Screen scroll footer={sendMode}>
+          {unlockPrompt}
+          <View style={styles.senderRow}>
+            <Text style={styles.senderLabel}>From</Text>
+            <View style={styles.senderCopy}>
+              <Text style={styles.senderAddress} selectable>
+                {sender?.email ??
+                  (senderError ? 'Unavailable' : 'Loading sender…')}
+              </Text>
+              {sender ? (
+                <Text style={styles.hint}>Identity: {sender.identityName}</Text>
+              ) : null}
+            </View>
+          </View>
+          <View style={styles.editor}>
+            <RecipientChipsField
+              chips={chips}
+              onChange={setChips}
+              draft={recipientDraft}
+              onDraftChange={setRecipientDraft}
+            />
+            {intent.kind === 'blocked' ? (
+              <Text style={styles.hint}>{intent.message}</Text>
+            ) : null}
 
-        <StatusBanner
-          message={status}
-          kind={
-            status === ENCRYPTED_MAIL_ATTACHMENT_ERROR
-              ? 'error'
-              : statusKind(status)
-          }
-        />
-
-        <View style={styles.editor}>
-          <RecipientChipsField chips={chips} onChange={setChips} />
-
-          <TextField
-            label="Subject"
-            value={subject}
-            onChangeText={setSubject}
-            placeholder="Subject"
-            accessibilityLabel="Subject"
-          />
-          <TextField
-            label="Message"
-            value={message}
-            onChangeText={setMessage}
-            placeholder="Write your message…"
-            multiline
-            accessibilityLabel="Message body"
-            style={styles.bodyField}
-          />
-        </View>
-        {attachments.length > 0 ? (
-          <SectionTitle>Attachments</SectionTitle>
-        ) : null}
-        {attachments.map((item, index) => (
-          <View key={`${item.filename}-${index}`} style={styles.attachmentRow}>
-            <Text style={styles.attachmentName}>{item.filename}</Text>
-            <AppButton
-              title="Remove"
-              variant="secondary"
-              onPress={() =>
-                setAttachments(prev => prev.filter((_, i) => i !== index))
-              }
+            <TextField
+              label="Subject"
+              value={subject}
+              onChangeText={setSubject}
+              placeholder="Subject"
+              accessibilityLabel="Subject"
+            />
+            <TextField
+              label="Message"
+              value={message}
+              onChangeText={setMessage}
+              placeholder="Write your message…"
+              multiline
+              accessibilityLabel="Message body"
+              style={styles.bodyField}
             />
           </View>
-        ))}
-        <AppButton
-          title="Add attachment"
-          variant="secondary"
-          onPress={pickAttachment}
-        />
-        {intent.kind === 'encrypted' && attachments.length > 0 ? (
-          <Text style={styles.hint}>
-            Attachments are not encrypted on mobile yet. Remove them to send
-            this message, or mark every recipient as unencrypted.
-          </Text>
-        ) : null}
-
-        <View style={styles.sendContext}>
-          <MailIcon
-            name={intent.kind === 'encrypted' ? 'lock' : 'mail'}
-            color={places.compose.accent}
+          {attachments.length > 0 ? (
+            <SectionTitle>Attachments</SectionTitle>
+          ) : null}
+          {attachments.map((item, index) => (
+            <View
+              key={`${item.filename}-${index}`}
+              style={styles.attachmentRow}>
+              <Text style={styles.attachmentName}>{item.filename}</Text>
+              <AppButton
+                title="Remove"
+                variant="secondary"
+                onPress={() =>
+                  setAttachments(prev => prev.filter((_, i) => i !== index))
+                }
+              />
+            </View>
+          ))}
+          <AppButton
+            title="Add attachment"
+            variant="secondary"
+            onPress={pickAttachment}
           />
-          <Text style={styles.sendHint}>{sendHint}</Text>
-        </View>
-        <AppButton
-          title={sendTitle}
-          loading={starting}
-          onPress={onSend}
-          disabled={intent.kind !== 'encrypted' && intent.kind !== 'plaintext'}
-        />
-      </Screen>
+          {encryptedWithAttachments ? (
+            <Text style={styles.hint}>
+              Attachments are not encrypted on mobile yet. Remove them to send
+              this message, or mark every recipient as unencrypted.
+            </Text>
+          ) : null}
+        </Screen>
+      </KeyboardAvoidingView>
     </PlaceThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardContainer: {flex: 1},
   editor: {gap: spacing.md},
+  senderRow: {flexDirection: 'row', alignItems: 'baseline', gap: spacing.md},
+  senderLabel: {
+    color: mailColors.muted,
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  senderCopy: {flex: 1, minWidth: 0, gap: spacing.xs},
+  senderAddress: {
+    color: mailColors.text,
+    fontSize: typography.body,
+    fontWeight: '600',
+  },
+  footer: {
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingHorizontal: layout.gutter,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+  },
+  sendBar: {flexDirection: 'row', alignItems: 'center', gap: spacing.sm},
   sendContext: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
-    gap: 10,
-    padding: 14,
+    alignItems: 'center',
+    gap: spacing.xs,
+    padding: spacing.sm,
     backgroundColor: places.compose.soft,
     borderRadius: radius.sm,
   },
-  sendHint: {
-    flex: 1,
+  modeLabel: {
+    flexShrink: 1,
     fontSize: typography.caption,
-    lineHeight: 20,
-    color: mailColors.muted,
+    fontWeight: '600',
+    color: places.compose.accent,
   },
-  note: {
-    fontSize: typography.caption,
-    color: mailColors.muted,
-  },
+  unencrypted: {backgroundColor: colors.dangerSoft},
+  unencryptedText: {color: colors.danger},
   hint: {
     fontSize: typography.caption,
     color: mailColors.muted,

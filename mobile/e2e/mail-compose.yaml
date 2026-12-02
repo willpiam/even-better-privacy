@@ -13,5 +13,6 @@ appId: com.mobile
 - extendedWaitUntil:
     visible: "invalid address"
     timeout: 5000
-- assertNotVisible: "Send EBP encrypted mail"
-- assertNotVisible: "Send unencrypted mail"
+- assertVisible:
+    id: compose-send
+    enabled: false

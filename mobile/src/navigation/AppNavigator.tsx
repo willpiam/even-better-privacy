@@ -13,7 +13,6 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {colors, radius, spacing, typography} from '../theme/tokens';
 import {places, PlaceThemeProvider, type Place} from '../theme/PlaceTheme';
 import AppIcon, {type IconName} from '../components/AppIcon';
-import BrandHeader from '../components/BrandHeader';
 import {mailColors} from '../screens/mail/MailAppearance';
 import IdentitiesHomeScreen from '../screens/IdentitiesHomeScreen';
 import HdCreateScreen from '../screens/HdCreateScreen';
@@ -80,7 +79,7 @@ export type CryptoStackParamList = {
 };
 
 export type MailStackParamList = {
-  MailAccounts: undefined;
+  MailAccounts: {recovery?: boolean} | undefined;
   MailAccountSetup: {accountId?: string};
   MailHelp: undefined;
   OnboardingWizard: undefined;
@@ -167,8 +166,6 @@ function placeOptions(place: Place) {
   };
 }
 
-const homeOptions = {headerTitle: () => <BrandHeader compact />};
-
 function TabIcon({
   name,
   focused,
@@ -200,7 +197,7 @@ function IdentitiesNavigator(): JSX.Element {
         <IdentitiesStack.Screen
           name="IdentitiesHome"
           component={IdentitiesHomeScreen}
-          options={{title: 'Identities', ...homeOptions}}
+          options={{title: 'Identities'}}
         />
         <IdentitiesStack.Screen
           name="HdCreate"
@@ -254,7 +251,7 @@ function ContactsNavigator(): JSX.Element {
         <ContactsStack.Screen
           name="ContactsList"
           component={ContactsScreen}
-          options={{title: 'Contacts', ...homeOptions}}
+          options={{title: 'Contacts'}}
         />
         <ContactsStack.Screen
           name="ContactQrScan"
@@ -288,7 +285,7 @@ function CryptoNavigator(): JSX.Element {
         <CryptoStack.Screen
           name="CryptoHub"
           component={CryptoHubScreen}
-          options={{title: 'Crypto', ...homeOptions}}
+          options={{title: 'Crypto'}}
         />
         <CryptoStack.Screen
           name="SignMessage"
@@ -344,6 +341,7 @@ function MailNavigator(): JSX.Element {
   return (
     <PlaceThemeProvider place="mail">
       <MailStack.Navigator
+        initialRouteName="MailInbox"
         screenOptions={{
           ...stackScreenOptions,
           headerStyle: {backgroundColor: mailColors.page},
@@ -354,7 +352,9 @@ function MailNavigator(): JSX.Element {
         <MailStack.Screen
           name="MailAccounts"
           component={MailAccountsScreen}
-          options={{title: 'Mail', ...homeOptions}}
+          options={({route}) => ({
+            title: route.params?.recovery ? 'Mailbox setup' : 'Mail',
+          })}
         />
         <MailStack.Screen
           name="MailAccountSetup"
@@ -376,7 +376,7 @@ function MailNavigator(): JSX.Element {
         <MailStack.Screen
           name="MailInbox"
           component={MailInboxScreen}
-          options={{title: 'Inbox'}}
+          options={{title: 'Mail'}}
         />
         <MailStack.Screen
           name="MailMessage"
@@ -406,7 +406,7 @@ function MoreNavigator(): JSX.Element {
         <MoreStack.Screen
           name="MoreHome"
           component={MoreScreen}
-          options={{title: 'More', ...homeOptions}}
+          options={{title: 'More'}}
         />
         <MoreStack.Screen
           name="Settings"
@@ -456,7 +456,11 @@ function MoreNavigator(): JSX.Element {
   );
 }
 
-export default function AppNavigator(): JSX.Element {
+export default function AppNavigator({
+  onRouteChange,
+}: {
+  onRouteChange: (name: string | undefined) => void;
+}): JSX.Element {
   const [settingsReady, setSettingsReady] = useState(false);
   useEffect(() => {
     let active = true;
@@ -473,8 +477,14 @@ export default function AppNavigator(): JSX.Element {
     };
   }, []);
   if (!settingsReady) return <ActivityIndicator />;
+  const reportRoute = () =>
+    onRouteChange(navigationRef.getCurrentRoute()?.name);
   return (
-    <NavigationContainer ref={navigationRef} theme={LightTheme}>
+    <NavigationContainer
+      ref={navigationRef}
+      theme={LightTheme}
+      onReady={reportRoute}
+      onStateChange={reportRoute}>
       <StatusBar barStyle="dark-content" />
       <Tab.Navigator
         screenOptions={{

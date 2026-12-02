@@ -286,23 +286,24 @@ export default function MailMessageScreen({
           </View>
         </>
       ) : null}
-      {authenticity ? (
-        <AuthenticityBadge
-          summary={authenticity}
-          onPress={() =>
-            navigation.navigate('MailSenderAuthenticity', {
-              summary: authenticity,
-            })
-          }
-        />
-      ) : loaded ? (
-        <View style={styles.securityLine}>
-          <MailIcon name={hasEbp ? 'lock' : 'mail'} />
-          <Text style={styles.securityText}>
-            {hasEbp
-              ? 'Encrypted with EBP'
-              : 'Standard email · Not EBP encrypted'}
-          </Text>
+      {loaded ? (
+        <View style={styles.securitySummary}>
+          <View style={styles.securityLine}>
+            <MailIcon name={hasEbp ? 'lock' : 'mail'} />
+            <Text style={styles.securityText}>
+              {hasEbp ? 'EBP encrypted' : 'Standard email · Not EBP encrypted'}
+            </Text>
+          </View>
+          {authenticity ? (
+            <AuthenticityBadge
+              summary={authenticity}
+              onPress={() =>
+                navigation.navigate('MailSenderAuthenticity', {
+                  summary: authenticity,
+                })
+              }
+            />
+          ) : null}
         </View>
       ) : null}
       {locked ? (
@@ -411,6 +412,7 @@ const styles = StyleSheet.create({
   replyIconDimmed: {opacity: 0.5},
   senderName: {fontSize: 15, fontWeight: '600', color: mailColors.text},
   metadata: {color: mailColors.muted, fontSize: 12, lineHeight: 18},
+  securitySummary: {gap: 4},
   securityLine: {
     flexDirection: 'row',
     alignItems: 'center',

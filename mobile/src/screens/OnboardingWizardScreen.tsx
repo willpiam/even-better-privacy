@@ -758,7 +758,9 @@ export default function OnboardingWizardScreen(): JSX.Element {
     try {
       await selectMailAccount(result.identityName, result.accountId);
       await setCurrentIdentity(result.identityName);
-      navigation.getParent()?.navigate('MailTab', {screen: 'MailInbox'});
+      navigation.getParent()?.navigate('MailTab', {
+        state: {routes: [{name: 'MailInbox'}]},
+      });
     } catch (error) {
       Alert.alert('Could not open inbox', error instanceof Error ? error.message : String(error));
     } finally {

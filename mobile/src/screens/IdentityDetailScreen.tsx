@@ -1,14 +1,17 @@
-import React, {useEffect} from 'react';
-import {StyleSheet, Text} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {StyleSheet, Text, View} from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {IdentitiesStackParamList} from '../navigation/AppNavigator';
 import {useIdentityProfile} from '../hooks/useIdentityProfile';
+import {getCurrentIdentity, setCurrentIdentity} from '../services/storage';
 import {
   isEmailVerified,
   isDetailPublished,
 } from '../services/identityPublication';
 import Screen from '../components/Screen';
 import Card from '../components/Card';
+import Chip from '../components/Chip';
 import ListSection from '../components/ListSection';
 import ListRow from '../components/ListRow';
 import SectionTitle from '../components/SectionTitle';
@@ -16,7 +19,7 @@ import StatusBanner from '../components/StatusBanner';
 import AppButton from '../components/AppButton';
 import EmailVerificationBadge from '../components/EmailVerificationBadge';
 import IdentityPublicationStatus from '../components/IdentityPublicationStatus';
-import {colors, typography} from '../theme/tokens';
+import {colors, spacing, typography} from '../theme/tokens';
 
 type Props = NativeStackScreenProps<IdentitiesStackParamList, 'IdentityDetail'>;
 
@@ -32,6 +35,50 @@ export default function IdentityDetailScreen({route, navigation}: Props) {
     error,
     refresh,
   } = useIdentityProfile(identityName);
+  const [activeIdentity, setActiveIdentity] = useState<string | null>();
+  const [switchError, setSwitchError] = useState('');
+  const [switching, setSwitching] = useState(false);
+  const switchInProgress = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let focused = true;
+      setActiveIdentity(undefined);
+      setSwitchError('');
+      void getCurrentIdentity().then(
+        name => {
+          if (focused) setActiveIdentity(name);
+        },
+        failure => {
+          if (focused)
+            setSwitchError(
+              failure instanceof Error ? failure.message : String(failure),
+            );
+        },
+      );
+      return () => {
+        focused = false;
+      };
+    }, []),
+  );
+
+  const activateIdentity = async () => {
+    if (switchInProgress.current) return;
+    switchInProgress.current = true;
+    setSwitching(true);
+    setSwitchError('');
+    try {
+      await setCurrentIdentity(identityName);
+      setActiveIdentity(identityName);
+    } catch (failure) {
+      setSwitchError(
+        failure instanceof Error ? failure.message : String(failure),
+      );
+    } finally {
+      switchInProgress.current = false;
+      setSwitching(false);
+    }
+  };
 
   useEffect(() => {
     navigation.setOptions({title: identityName});
@@ -75,7 +122,21 @@ export default function IdentityDetailScreen({route, navigation}: Props) {
           publication={publication}
           locallyRevoked={locallyRevoked}
         />
+        {activeIdentity === identityName ? (
+          <View style={styles.active}>
+            <Chip label="Active identity" />
+          </View>
+        ) : null}
       </Card>
+      <StatusBanner message={switchError} kind="error" />
+      {activeIdentity !== undefined && activeIdentity !== identityName ? (
+        <AppButton
+          title="Use this identity"
+          testID="identity-use"
+          loading={switching}
+          onPress={() => void activateIdentity()}
+        />
+      ) : null}
       <StatusBanner message={error} kind="error" />
       {publication.state === 'unavailable' ? (
         <>
@@ -182,6 +243,7 @@ export default function IdentityDetailScreen({route, navigation}: Props) {
 const styles = StyleSheet.create({
   name: {fontWeight: '700', fontSize: 18, color: colors.text, marginBottom: 6},
   meta: {fontSize: typography.caption, color: colors.muted, marginTop: 4},
+  active: {marginTop: spacing.sm},
   fingerprint: {
     marginTop: 8,
     fontFamily: 'monospace',

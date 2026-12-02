@@ -4,6 +4,7 @@ import {Text} from 'react-native';
 import {keepLocalCopy, pick} from '@react-native-documents/picker';
 import RNFS from 'react-native-fs';
 import {MAX_MAIL_ATTACHMENT_BYTES} from '../../common/MailLimits';
+import {DEFAULT_MAIL_ACCOUNT} from '../src/services/mail/types';
 const mockEnqueue = jest.fn();
 const mockGetDraft = jest.fn();
 const mockUnlock = jest.fn();
@@ -13,8 +14,17 @@ jest.mock('../src/components/MailSendProvider', () => ({
 jest.mock('../src/services/storage', () => ({
   getCurrentIdentityRequired: async () => 'Alice',
 }));
+jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: (callback: () => void) =>
+    require('react').useEffect(callback, [callback]),
+}));
+jest.mock('@react-navigation/elements', () => ({useHeaderHeight: () => 56}));
 jest.mock('../src/services/mail/accountStore', () => ({
-  resolveSelectedAccount: async () => ({account: {id: 'account'}}),
+  readMailStore: jest.fn(),
+  resolveSelectedAccount: jest.fn(),
+  resolveSelectedAccountId: jest.requireActual(
+    '../src/services/mail/accountStoreLogic',
+  ).resolveSelectedAccountId,
 }));
 jest.mock('../src/hooks/useIdentityUnlock', () => ({
   useIdentityUnlock: () => ({ensureUnlocked: mockUnlock, unlockPrompt: null}),
@@ -39,7 +49,19 @@ jest.mock('../src/screens/mail/MailAppearance', () => ({
 }));
 import MailComposeScreen from '../src/screens/mail/MailComposeScreen';
 import AppButton from '../src/components/AppButton';
+import RecipientChipsField from '../src/components/RecipientChipsField';
+import {
+  readMailStore,
+  resolveSelectedAccount,
+} from '../src/services/mail/accountStore';
 type Props = React.ComponentProps<typeof MailComposeScreen>;
+const account = {
+  id: 'account',
+  name: 'Mail',
+  config: {...DEFAULT_MAIL_ACCOUNT, fromEmail: 'alice@example.com'},
+  createdAt: 1,
+  updatedAt: 1,
+};
 let tree: renderer.ReactTestRenderer;
 const goBack = jest.fn();
 async function render(params: Props['route']['params']) {
@@ -62,6 +84,15 @@ const addAttachment = () => tree.root
 beforeEach(() => {
   jest.clearAllMocks();
   mockUnlock.mockResolvedValue('Alice');
+  jest
+    .mocked(readMailStore)
+    .mockResolvedValue({selectedAccountId: account.id, accounts: [account]});
+  jest
+    .mocked(resolveSelectedAccount)
+    .mockResolvedValue({
+      account,
+      secrets: {imapPassword: '', smtpPassword: ''},
+    });
 });
 afterEach(() => {
   act(() => tree?.unmount());
@@ -140,6 +171,40 @@ test('invalid recipients show an error without navigation', async () => {
         String(t.props.children).includes('Add at least one recipient'),
       ),
   ).toBe(true);
+});
+
+test('shows the sender and keeps Send blocked while an address is still being typed', async () => {
+  await render({to: 'bob@example.com', encryptionIntent: 'unencrypted'});
+  const visibleText = tree.root
+    .findAllByType(Text)
+    .map(node => node.props.children)
+    .flat();
+  expect(visibleText).toContain('alice@example.com');
+  expect(visibleText).toContain('Alice');
+  expect(
+    visibleText.filter(label => label === 'Unencrypted email'),
+  ).toHaveLength(1);
+  expect(sendButton().props.disabled).toBe(false);
+
+  await act(async () =>
+    tree.root
+      .findByType(RecipientChipsField)
+      .props.onDraftChange('carol@example.com'),
+  );
+  expect(sendButton().props.disabled).toBe(true);
+  await act(async () => sendButton().props.onPress());
+  expect(mockEnqueue).not.toHaveBeenCalled();
+});
+
+test('stops sending if the account changes after the sender was displayed', async () => {
+  await render({to: 'bob@example.com', encryptionIntent: 'unencrypted'});
+  jest.mocked(resolveSelectedAccount).mockResolvedValue({
+    account: {...account, id: 'other-account'},
+    secrets: {imapPassword: '', smtpPassword: ''},
+  });
+  await act(async () => sendButton().props.onPress());
+  expect(mockEnqueue).not.toHaveBeenCalled();
+  expect(goBack).not.toHaveBeenCalled();
 });
 
 test('enforces the combined attachment budget before copying a known large file', async () => {

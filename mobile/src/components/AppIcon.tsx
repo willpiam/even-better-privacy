@@ -27,6 +27,7 @@ const paths = {
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 7-2.6',
   chevron: 'm9 5 7 7-7 7',
+  chevronDown: 'm6 9 6 6 6-6',
   plus: 'M12 5v14M5 12h14',
   search: 'm21 21-5-5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0',
 } as const;

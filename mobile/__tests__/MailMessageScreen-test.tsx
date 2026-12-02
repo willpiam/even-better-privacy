@@ -140,6 +140,11 @@ it('automatically decrypts using the current unlocked identity without a prompt'
   });
   expect(ensureUnlocked).not.toHaveBeenCalled();
   expect(text()).toContain(result.plaintext);
+  expect(text()).toContain('EBP encrypted');
+  expect(
+    tree.root.findAllByProps({accessibilityLabel: 'Authenticity: valid'})
+      .length,
+  ).toBeGreaterThan(0);
   expect(text()).not.toContain('SECRET ARMOR');
   expect(buttons('Decrypt')).toHaveLength(0);
   expect(buttons('Reply')).toHaveLength(1);

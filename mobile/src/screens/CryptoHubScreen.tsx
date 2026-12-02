@@ -10,7 +10,6 @@ import ListSection from '../components/ListSection';
 import ListRow from '../components/ListRow';
 import SectionTitle from '../components/SectionTitle';
 import {colors, typography} from '../theme/tokens';
-import PlaceHeader from '../components/PlaceHeader';
 
 type Props = NativeStackScreenProps<CryptoStackParamList, 'CryptoHub'>;
 
@@ -25,10 +24,6 @@ export default function CryptoHubScreen({navigation}: Props): JSX.Element {
 
   return (
     <Screen scroll>
-      <PlaceHeader
-        title="Privacy tools"
-        subtitle="Sign, verify, encrypt, and decrypt messages and files."
-      />
       {currentIdentity ? (
         <Chip label={`Current: ${currentIdentity}`} />
       ) : (

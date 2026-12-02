@@ -288,9 +288,12 @@ export async function writeMailStore(
   identityName: string,
   store: MailAccountStore,
 ): Promise<void> {
-  clearMailDataCache();
   await ensureIdentityMailDir(identityName);
-  await writeFileAtomic(mailAccountPath(identityName), JSON.stringify(store, null, 2));
+  await writeFileAtomic(
+    mailAccountPath(identityName),
+    JSON.stringify(store, null, 2),
+  );
+  clearMailDataCache();
 }
 
 export async function upsertMailAccount(

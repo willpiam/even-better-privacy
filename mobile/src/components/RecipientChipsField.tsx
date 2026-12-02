@@ -20,6 +20,8 @@ import {colors, radius, spacing, typography} from '../theme/tokens';
 type Props = {
   chips: RecipientChip[];
   onChange: React.Dispatch<React.SetStateAction<RecipientChip[]>>;
+  draft: string;
+  onDraftChange: (draft: string) => void;
 };
 
 const STATE_LABEL: Record<RecipientChip['state'], string> = {
@@ -33,8 +35,9 @@ const STATE_LABEL: Record<RecipientChip['state'], string> = {
 export default function RecipientChipsField({
   chips,
   onChange,
+  draft,
+  onDraftChange,
 }: Props): JSX.Element {
-  const [draft, setDraft] = useState('');
   const [resolveId, setResolveId] = useState<string | null>(null);
   const inFlight = useRef(new Set<string>());
 
@@ -76,12 +79,12 @@ export default function RecipientChipsField({
     if (complete) {
       commit(complete);
     }
-    setDraft(rest);
+    onDraftChange(rest);
   };
 
   const flushDraft = () => {
     commit(draft);
-    setDraft('');
+    onDraftChange('');
   };
 
   const removeChip = (id: string) =>
@@ -98,7 +101,7 @@ export default function RecipientChipsField({
     }
     if (chip.state === 'invalid') {
       removeChip(chip.id);
-      setDraft(chip.email);
+      onDraftChange(chip.email);
       return;
     }
     setResolveId(chip.id);

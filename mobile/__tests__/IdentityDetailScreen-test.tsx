@@ -2,6 +2,10 @@ import React from 'react';
 import renderer, {act} from 'react-test-renderer';
 import {Text} from 'react-native';
 
+jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: (callback: () => void) =>
+    require('react').useEffect(callback, [callback]),
+}));
 jest.mock('../src/hooks/useIdentityProfile', () => ({
   useIdentityProfile: jest.fn(),
 }));
@@ -12,9 +16,21 @@ jest.mock('../src/hooks/useSecretPrompt', () => ({
   useSecretPrompt: () => ({promptSecret: jest.fn(), secretPrompt: null}),
 }));
 jest.mock('../src/services/storage', () => ({
+  getCurrentIdentity: jest.fn(),
+  setCurrentIdentity: jest.fn(),
   deleteIdentity: jest.fn(),
   readIdentityRaw: jest.fn(),
+  listIdentities: jest.fn(),
 }));
+jest.mock('../src/services/mail/reconcileSignup', () => ({
+  reconcilePendingSignups: async () => [],
+}));
+jest.mock('../src/services/settings', () => ({
+  getServerUrl: async () => 'https://keys.example',
+  getMailTestMode: async () => false,
+}));
+jest.mock('@react-native-documents/picker', () => ({}));
+jest.mock('react-native-fs', () => ({}));
 jest.mock('../src/services/contacts', () => ({requestVerifyEmail: jest.fn()}));
 jest.mock('../src/services/publish', () => ({publishIdentity: jest.fn()}));
 jest.mock('../src/services/details', () => ({
@@ -37,8 +53,14 @@ jest.mock('react-native-share', () => ({open: jest.fn()}));
 jest.mock('@react-native-clipboard/clipboard', () => ({setString: jest.fn()}));
 
 import IdentityDetailScreen from '../src/screens/IdentityDetailScreen';
+import IdentitiesHomeScreen from '../src/screens/IdentitiesHomeScreen';
 import IdentityActionsScreen from '../src/screens/IdentityActionsScreen';
 import {useIdentityProfile} from '../src/hooks/useIdentityProfile';
+import {
+  getCurrentIdentity,
+  listIdentities,
+  setCurrentIdentity,
+} from '../src/services/storage';
 import {requestVerifyEmail} from '../src/services/contacts';
 import {publishDetail} from '../src/services/details';
 import type {IdentityPublication} from '../src/services/identityPublication';
@@ -100,6 +122,7 @@ async function mount(
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(getCurrentIdentity).mockResolvedValue('Alice');
   profile = {
     identity: {
       name: 'Alice',
@@ -124,6 +147,34 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
+});
+
+it('keeps inspection separate from explicitly activating an identity', async () => {
+  jest.mocked(getCurrentIdentity).mockResolvedValue('Personal');
+  await mount();
+  expect(setCurrentIdentity).not.toHaveBeenCalled();
+  await act(async () => press('identity-use'));
+  expect(setCurrentIdentity).toHaveBeenCalledWith('Alice');
+  expect(text()).toContain('Active identity');
+  expect(has('identity-use')).toBe(false);
+});
+
+it('browses a saved identity from the list without activating it', async () => {
+  jest.mocked(getCurrentIdentity).mockResolvedValue('Personal');
+  jest.mocked(listIdentities).mockResolvedValue([profile.identity!]);
+  await act(async () => {
+    tree = renderer.create(
+      <IdentitiesHomeScreen
+        navigation={navigation as never}
+        route={{key: 'identities', name: 'IdentitiesHome'}}
+      />,
+    );
+  });
+  await act(async () => press('identity-row-Alice'));
+  expect(navigation.navigate).toHaveBeenCalledWith('IdentityDetail', {
+    identityName: 'Alice',
+  });
+  expect(setCurrentIdentity).not.toHaveBeenCalled();
 });
 
 it('shows completed publication and email checks without their action buttons or the old forms', async () => {

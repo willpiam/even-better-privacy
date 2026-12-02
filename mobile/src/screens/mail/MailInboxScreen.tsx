@@ -8,6 +8,8 @@ import React, {
 import {
   Alert,
   FlatList,
+  Keyboard,
+  Modal,
   Pressable,
   ScrollView,
   TextInput,
@@ -18,9 +20,12 @@ import {
 import {useFocusEffect} from '@react-navigation/native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {MailStackParamList} from '../../navigation/AppNavigator';
-import {getCurrentIdentityRequired} from '../../services/storage';
 import {
-  getMailSecretsStatus,
+  getCurrentIdentity,
+  getCurrentIdentityRequired,
+} from '../../services/storage';
+import {
+  MailSecretsLockedError,
   resolveSelectedAccount,
 } from '../../services/mail/accountStore';
 import {isSentFolderRequest} from '../../../../common/SentMailbox';
@@ -36,6 +41,7 @@ import {onMailCacheCleared} from '../../services/mail/mailCache';
 import type {MailMessageSummary} from '../../services/mail/types';
 import Screen from '../../components/Screen';
 import AppButton from '../../components/AppButton';
+import AppIcon from '../../components/AppIcon';
 import {layout, radius, spacing, typography} from '../../theme/tokens';
 import StatusBanner from '../../components/StatusBanner';
 import TextField from '../../components/TextField';
@@ -143,6 +149,7 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
   const requestId = useRef(0);
   const pageRef = useRef(1);
   const [showOptions, setShowOptions] = useState(false);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [messages, setMessages] = useState<MailMessageSummary[]>([]);
   const [mailbox, setMailbox] = useState<{
     folder: string;
@@ -154,7 +161,7 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
   const [status, setStatus] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [accountEmail, setAccountEmail] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [secretsLocked, setSecretsLocked] = useState(false);
   const [folderPreset, setFolderPreset] =
     useState<(typeof FOLDER_PRESETS)[number]>('INBOX');
@@ -166,7 +173,6 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
   const [limitText, setLimitText] = useState('20');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
 
   const folder = useMemo(() => {
     if (folderPreset === 'Custom') {
@@ -174,22 +180,14 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
     }
     return folderPreset;
   }, [folderPreset, customFolder]);
+  const folderLabel =
+    folderPreset === 'INBOX'
+      ? 'Inbox'
+      : folderPreset === 'Custom'
+      ? customFolder.trim() || 'Custom folder'
+      : folderPreset;
 
   const [limit, setLimit] = useState(20);
-
-  React.useEffect(
-    () =>
-      onMailCacheCleared(() => {
-        requestId.current++;
-        setMessages([]);
-        setMailbox(null);
-        setAccountEmail('');
-        setTotal(0);
-        setTotalPages(1);
-        setLoading(false);
-      }),
-    [],
-  );
 
   const load = useCallback(
     async (pageOverride?: number, refresh = false) => {
@@ -197,25 +195,26 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
       const current = () => currentRequest === requestId.current;
       const nextPage = pageOverride ?? pageRef.current;
       let cached: ListMailboxMessagesResult | undefined;
+      let mailboxAddress = '';
       setLoading(true);
       setLoadError(null);
       try {
-        const identityName = await getCurrentIdentityRequired();
-        const secretStatus = await getMailSecretsStatus(identityName);
+        const identityName = await getCurrentIdentity();
         if (!current()) return;
-        const locked = secretStatus.locked && !secretStatus.inMemory;
-        setSecretsLocked(locked);
-        if (locked) {
-          throw new Error('Mail secrets locked; unlock your identity first');
+        if (!identityName) {
+          navigation.replace('MailAccounts');
+          return;
         }
         const resolved = await resolveSelectedAccount(identityName);
         if (!current()) return;
         if (!resolved) {
-          throw new Error('Configure a mail account first');
+          navigation.replace('MailAccounts');
+          return;
         }
-        setAccountEmail(
-          resolved.account.config.fromEmail || resolved.account.config.username,
-        );
+        setSecretsLocked(false);
+        mailboxAddress =
+          resolved.account.config.fromEmail || resolved.account.config.username;
+        setAccountEmail(mailboxAddress);
         const params = {folder, search, page: nextPage, limit};
         const showPage = (result: ListMailboxMessagesResult) => {
           setMessages(result.messages);
@@ -229,19 +228,13 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
           pageRef.current = result.page;
           setPage(result.page);
           setTotalPages(result.totalPages);
-          setTotal(result.total);
-          setStatus(
-            result.total === 0
-              ? emptyMailboxStatus(folder, result.found)
-              : `Loaded ${result.messages.length} of ${result.total} (page ${result.page}/${result.totalPages})`,
-          );
+          setStatus(emptyMailboxStatus(folder, result.found));
         };
         cached = getCachedMailPage(identityName, resolved, params);
         if (cached) showPage(cached);
         else {
           setMessages([]);
           setMailbox(null);
-          setTotal(0);
           setTotalPages(1);
         }
         if (refresh) invalidateMailBodies();
@@ -250,23 +243,37 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
       } catch (error) {
         if (!current()) return;
         const message = error instanceof Error ? error.message : String(error);
-        setLoadError(message);
-        setStatus(message);
+        const locked = error instanceof MailSecretsLockedError;
+        setSecretsLocked(locked);
+        setLoadError(locked ? null : message);
         if (!cached) {
           setMessages([]);
           setMailbox(null);
-          setAccountEmail('');
-          setTotal(0);
+          setAccountEmail(mailboxAddress);
           setTotalPages(1);
-        }
-        if (message.toLowerCase().includes('mail secrets locked')) {
-          setSecretsLocked(true);
         }
       } finally {
         if (current()) setLoading(false);
       }
     },
-    [folder, search, limit],
+    [folder, search, limit, navigation],
+  );
+
+  React.useEffect(
+    () =>
+      onMailCacheCleared(() => {
+        requestId.current++;
+        pageRef.current = 1;
+        setMessages([]);
+        setMailbox(null);
+        setAccountEmail('');
+        setStatus('');
+        setPage(1);
+        setTotalPages(1);
+        setLoading(true);
+        if (navigation.isFocused()) void load();
+      }),
+    [load, navigation],
   );
 
   useFocusEffect(
@@ -278,35 +285,34 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
     }, [load]),
   );
 
+  const canCompose = !!accountEmail || secretsLocked;
   useLayoutEffect(() => {
-    const title = isSentFolderRequest(folder)
-      ? 'Sent'
-      : folder === 'INBOX'
-      ? 'Inbox'
-      : folder;
     navigation.setOptions({
-      title,
-      headerRight: () => (
-        <Pressable
-          style={({pressed}) => [
-            styles.compose,
-            pressed && styles.pressedControl,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Compose"
-          onPress={() => navigation.navigate('MailCompose')}>
-          <MailIcon name="compose" />
-          <Text style={styles.headerAction}>Compose</Text>
-        </Pressable>
-      ),
+      headerRight: canCompose
+        ? () => (
+            <Pressable
+              style={({pressed}) => [
+                styles.compose,
+                pressed && styles.pressedControl,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Compose"
+              onPress={() => navigation.navigate('MailCompose')}>
+              <MailIcon name="compose" />
+              <Text style={styles.headerAction}>Compose</Text>
+            </Pressable>
+          )
+        : undefined,
     });
-  }, [navigation, folder]);
+  }, [canCompose, navigation]);
 
   const openMailAccountSettings = () =>
     navigation.getParent()?.navigate('MoreTab', {
       screen: 'MailAccountSettings',
       initial: false,
     });
+  const openMailboxSetup = () =>
+    navigation.navigate('MailAccounts', {recovery: true});
 
   const onUnlock = async () => {
     try {
@@ -314,15 +320,21 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
       setSecretsLocked(false);
       await load(1);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
+      setLoadError(error instanceof Error ? error.message : String(error));
     }
   };
 
   const openMessage = useCallback(
     (uid: number) => {
       if (!mailbox) return;
-      const {folder, uidValidity, identityName, accountId} = mailbox;
-      navigation.navigate('MailMessage', {uid, folder, uidValidity, identityName, accountId});
+      const {folder: resolvedFolder, uidValidity, identityName, accountId} = mailbox;
+      navigation.navigate('MailMessage', {
+        uid,
+        folder: resolvedFolder,
+        uidValidity,
+        identityName,
+        accountId,
+      });
     },
     [navigation, mailbox],
   );
@@ -383,25 +395,45 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
     [sent, openMessage, loading, moveMessage],
   );
 
-  const emptyLabel = loadError ? loadError : status || 'Mailbox empty.';
-
   return (
     <Screen contentStyle={styles.content}>
       {unlockPrompt}
       <View style={styles.heading}>
-        <Text style={styles.accountEmail} numberOfLines={2}>
-          {accountEmail || 'Your mailbox'}
-        </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Refresh messages"
-          disabled={loading}
-          onPress={() => void load(undefined, true)}
+          accessibilityLabel={`Choose folder. ${folderLabel}`}
+          accessibilityHint={accountEmail || undefined}
+          accessibilityState={{expanded: folderPickerOpen}}
+          onPress={() => {
+            Keyboard.dismiss();
+            setFolderPickerOpen(true);
+          }}
           style={({pressed}) => [
-            styles.iconButton,
+            styles.folderPicker,
             pressed && styles.pressedControl,
           ]}>
-          <MailIcon name="refresh" />
+          <View style={styles.folderCopy}>
+            <Text style={styles.folderLabel} numberOfLines={2}>
+              {folderLabel}
+            </Text>
+            {accountEmail ? (
+              <Text style={styles.accountEmail} numberOfLines={1}>
+                {accountEmail}
+              </Text>
+            ) : null}
+          </View>
+          <AppIcon name="chevronDown" color={mailColors.accent} size={18} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Mailbox options"
+          accessibilityState={{expanded: showOptions}}
+          onPress={() => setShowOptions(value => !value)}
+          style={({pressed}) => [
+            styles.iconButton,
+            (pressed || showOptions) && styles.pressedControl,
+          ]}>
+          <AppIcon name="more" color={mailColors.accent} />
         </Pressable>
       </View>
       <View style={[styles.search, searchFocused && styles.searchFocused]}>
@@ -438,40 +470,70 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
           <MailIcon name="search" />
         </Pressable>
       </View>
-      <View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.folderRow}>
-          {FOLDER_PRESETS.map(name => {
-            const selected = folderPreset === name;
-            return (
+      <Modal
+        animationType="fade"
+        transparent
+        visible={folderPickerOpen}
+        onRequestClose={() => setFolderPickerOpen(false)}>
+        <View style={styles.pickerBackdrop}>
+          <Pressable
+            accessible={false}
+            style={StyleSheet.absoluteFill}
+            onPress={() => setFolderPickerOpen(false)}
+          />
+          <View accessibilityViewIsModal style={styles.pickerPanel}>
+            <View style={styles.pickerHeader}>
+              <Text accessibilityRole="header" style={styles.folderLabel}>
+                Folders
+              </Text>
               <Pressable
-                key={name}
                 accessibilityRole="button"
-                accessibilityState={{selected}}
-                onPress={() => {
-                  setFolderPreset(name);
-                  pageRef.current = 1;
-                  setPage(1);
-                }}
-                style={({pressed}) => [
-                  styles.folderChip,
-                  pressed && styles.pressedControl,
-                  selected && styles.folderChipSelected,
-                ]}>
-                <Text
-                  style={[
-                    styles.folderChipText,
-                    selected && styles.folderChipTextSelected,
-                  ]}>
-                  {name === 'INBOX' ? 'Inbox' : name}
-                </Text>
+                accessibilityLabel="Close folders"
+                onPress={() => setFolderPickerOpen(false)}
+                style={styles.iconButton}>
+                <Text style={styles.headerAction}>Close</Text>
               </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {FOLDER_PRESETS.map(name => {
+                const selected = folderPreset === name;
+                return (
+                  <Pressable
+                    key={name}
+                    accessibilityRole="button"
+                    accessibilityState={{selected}}
+                    onPress={() => {
+                      setFolderPickerOpen(false);
+                      if (selected) return;
+                      setFolderPreset(name);
+                      pageRef.current = 1;
+                      setPage(1);
+                    }}
+                    style={({pressed}) => [
+                      styles.folderOption,
+                      (pressed || selected) && styles.pressedControl,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.folderOptionLabel,
+                        selected && styles.folderSelected,
+                      ]}>
+                      {name === 'INBOX' ? 'Inbox' : name}
+                    </Text>
+                    {selected ? (
+                      <AppIcon
+                        name="verify"
+                        color={mailColors.accent}
+                        size={18}
+                      />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <FlatList
         style={styles.messageList}
         data={messages}
@@ -481,23 +543,7 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
         onRefresh={() => void load(undefined, true)}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View>
-            <View style={styles.listHeading}>
-              <Text style={styles.messageCount}>
-                {loading
-                  ? 'Loading messages…'
-                  : `${total} ${total === 1 ? 'message' : 'messages'}`}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{expanded: showOptions}}
-                onPress={() => setShowOptions(v => !v)}
-                style={styles.optionsButton}>
-                <Text style={styles.link}>
-                  {showOptions ? 'Hide options' : 'Mailbox options'}
-                </Text>
-              </Pressable>
-            </View>
+          <>
             {folderPreset === 'Custom' ? (
               <View style={styles.options}>
                 <TextField
@@ -531,9 +577,20 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
                   }}
                 />
                 <AppButton
-                  title="Mail accounts"
+                  title="Refresh messages"
+                  variant="secondary"
+                  disabled={loading}
+                  onPress={() => void load(undefined, true)}
+                />
+                <AppButton
+                  title="Mail account settings"
                   variant="secondary"
                   onPress={openMailAccountSettings}
+                />
+                <AppButton
+                  title="Mailbox setup and recovery"
+                  variant="secondary"
+                  onPress={openMailboxSetup}
                 />
               </View>
             ) : null}
@@ -542,14 +599,12 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
                 <Text style={styles.emptyText}>
                   Unlock your identity to load messages.
                 </Text>
+                <StatusBanner message={loadError ?? ''} kind="error" />
+                <AppButton title="Unlock" onPress={() => void onUnlock()} />
                 <AppButton
-                  title="Unlock secrets"
-                  onPress={() => void onUnlock()}
-                />
-                <AppButton
-                  title="Back to Mail"
+                  title="Mailbox setup and recovery"
                   variant="secondary"
-                  onPress={() => navigation.navigate('MailAccounts')}
+                  onPress={openMailboxSetup}
                 />
               </View>
             ) : null}
@@ -562,20 +617,20 @@ export default function MailInboxScreen({navigation}: Props): JSX.Element {
                   onPress={() => void load(undefined, true)}
                 />
                 <AppButton
-                  title="Mail accounts"
+                  title="Mail account settings"
                   variant="secondary"
                   onPress={openMailAccountSettings}
                 />
               </View>
             ) : null}
-          </View>
+          </>
         }
         ListEmptyComponent={
-          !loading && !loadError ? (
+          !loading && !loadError && !secretsLocked ? (
             <View style={styles.empty}>
               <FoxArt place="mail" size={120} />
               <Text style={styles.emptyTitle}>
-                {search ? 'No matching messages' : emptyLabel}
+                {search ? 'No matching messages' : status || 'Mailbox empty.'}
               </Text>
               <Text style={styles.emptyText}>
                 {search
@@ -624,18 +679,31 @@ const styles = StyleSheet.create({
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingHorizontal: layout.gutter,
   },
-  accountEmail: {
+  folderPicker: {
     flex: 1,
-    fontSize: typography.body,
+    minHeight: layout.controlHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: mailColors.accentSoft,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  folderCopy: {flex: 1, minWidth: 0},
+  folderLabel: {
+    fontSize: typography.row,
+    fontWeight: '700',
     color: mailColors.text,
   },
+  accountEmail: {fontSize: typography.caption, color: mailColors.muted},
   compose: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: layout.controlHeight - 4,
+    minHeight: layout.controlHeight,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.sm,
     gap: spacing.sm,
@@ -646,8 +714,8 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
   },
   iconButton: {
-    minWidth: layout.controlHeight - 4,
-    minHeight: layout.controlHeight - 4,
+    minWidth: layout.controlHeight,
+    minHeight: layout.controlHeight,
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -670,39 +738,43 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     minWidth: 0,
   },
-  folderRow: {gap: spacing.xs, paddingHorizontal: layout.gutter},
-  folderChip: {
-    paddingHorizontal: 16,
-    minHeight: layout.controlHeight - 4,
+  pickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(24, 34, 27, 0.32)',
+    padding: layout.gutter,
+    alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.pill,
   },
-  folderChipSelected: {backgroundColor: mailColors.accentSoft},
-  folderChipText: {color: mailColors.muted, fontSize: typography.body},
-  folderChipTextSelected: {color: mailColors.accent, fontWeight: '700'},
-  messageList: {flex: 1},
-  listHeading: {
-    paddingHorizontal: layout.gutter,
+  pickerPanel: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    backgroundColor: mailColors.surface,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+  },
+  pickerHeader: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
   },
-  messageCount: {
-    color: mailColors.muted,
-    fontSize: typography.caption,
-    paddingVertical: spacing.md,
+  folderOption: {
+    minHeight: layout.controlHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    gap: spacing.sm,
   },
-  optionsButton: {
-    minHeight: layout.controlHeight - 4,
-    justifyContent: 'center',
-    paddingHorizontal: 10,
+  folderOptionLabel: {
+    fontSize: typography.body,
+    color: mailColors.text,
+    flex: 1,
   },
-  link: {
-    fontSize: typography.caption,
-    color: mailColors.accent,
-    fontWeight: '600',
-  },
+  folderSelected: {color: mailColors.accent, fontWeight: '700'},
+  messageList: {flex: 1},
   options: {
     paddingHorizontal: layout.gutter,
     paddingBottom: spacing.md,

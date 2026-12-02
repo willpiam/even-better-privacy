@@ -1,10 +1,8 @@
 import React from 'react';
-import type {GestureResponderEvent, PressableProps} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import MailAccountsScreen from '../src/screens/mail/MailAccountsScreen';
 import AppButton from '../src/components/AppButton';
-import ListRow from '../src/components/ListRow';
-import PlaceHeader from '../src/components/PlaceHeader';
+import {getCurrentIdentity} from '../src/services/storage';
 import {
   readMailStore,
   getMailSecretsInMemory,
@@ -16,6 +14,7 @@ jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
 }));
 jest.mock('../src/services/storage', () => ({
+  getCurrentIdentity: jest.fn(),
   getCurrentIdentityRequired: async () => 'Personal',
   readCurrentIdentityPublic: async () => ({
     name: 'Personal',
@@ -51,13 +50,11 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 const navigation = {
   navigate: jest.fn(),
-  setOptions: jest.fn<
-    void,
-    [{headerRight?: () => React.ReactElement<PressableProps>}]
-  >(),
+  replace: jest.fn(),
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(getCurrentIdentity).mockResolvedValue('Personal');
   jest.mocked(useIdentityUnlock).mockReturnValue({
     ensureUnlocked: async () => null,
     unlockPrompt: null as never,
@@ -97,7 +94,11 @@ it.each([
       tree = renderer.create(
         <MailAccountsScreen
           navigation={navigation as never}
-          route={{key: 'accounts', name: 'MailAccounts'}}
+          route={{
+            key: 'accounts',
+            name: 'MailAccounts',
+            params: {recovery: true},
+          }}
         />,
       );
     });
@@ -180,9 +181,7 @@ describe('account creation actions', () => {
     'keeps %s directly available with no accounts',
     async (id, target) => {
       await renderAccounts(false);
-      expect(navigation.setOptions).toHaveBeenLastCalledWith({
-        headerRight: undefined,
-      });
+      expect(navigation.replace).not.toHaveBeenCalled();
       expect(
         tree.root.findAllByType(AppButton).map(node => node.props.title),
       ).toEqual(
@@ -193,39 +192,20 @@ describe('account creation actions', () => {
     },
   );
 
-  it.each([
-    ['mail-add-account', ['MailAccountSetup', {}]],
-    ['mail-onboarding', ['OnboardingWizard']],
-  ] as const)('opens %s from the header menu', async (id, target) => {
-    await renderAccounts(true);
-    const headerButton = () =>
-      navigation.setOptions.mock.lastCall?.[0].headerRight?.();
-
-    expect(headerButton()?.props.accessibilityLabel).toBe('Add mail account');
-    expect(headerButton()?.props.accessibilityState?.expanded).toBe(false);
-    expect(tree.root.findAllByType(ListRow)).toHaveLength(0);
-
-    await act(async () =>
-      headerButton()?.props.onPress?.({} as GestureResponderEvent),
-    );
-    expect(headerButton()?.props.accessibilityState?.expanded).toBe(true);
-    await pressAction(id);
-    expect(navigation.navigate).toHaveBeenCalledWith(...target);
-    expect(headerButton()?.props.accessibilityState?.expanded).toBe(false);
-    expect(tree.root.findAllByType(ListRow)).toHaveLength(0);
-  });
-
-  it('shows the active mailbox address and opens the inbox without an account list', async () => {
+  it('opens the inbox directly when a mailbox has been set up', async () => {
     await renderAccounts(true);
     expect(readMailStore).toHaveBeenCalledWith('Personal');
-    expect(tree.root.findByType(PlaceHeader).props).toMatchObject({
-      eyebrow: 'CURRENT IDENTITY · Personal',
-      subtitle: 'me@example.com',
-    });
-    expect(tree.root.findAllByType(ListRow)).toHaveLength(0);
-    const buttons = tree.root.findAllByType(AppButton);
-    expect(buttons.map(button => button.props.title)).toEqual(['Open inbox']);
-    await act(async () => buttons[0].props.onPress());
-    expect(navigation.navigate).toHaveBeenCalledWith('MailInbox');
+    expect(navigation.replace).toHaveBeenCalledWith('MailInbox');
+    expect(lookupVerifiedManagedEmail).not.toHaveBeenCalled();
+  });
+
+  it('offers setup when no identity exists yet', async () => {
+    jest.mocked(getCurrentIdentity).mockResolvedValue(null);
+    await renderAccounts(false);
+    expect(readMailStore).not.toHaveBeenCalled();
+    const titles = tree.root
+      .findAllByType(AppButton)
+      .map(node => node.props.title);
+    expect(titles).toEqual(['Create an EBP email address', 'Go to identities']);
   });
 });

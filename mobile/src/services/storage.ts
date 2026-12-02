@@ -457,10 +457,10 @@ export function getPendingCertificatesFile(): string {
 }
 
 export async function setCurrentIdentity(name: string | null): Promise<void> {
-  clearMailDataCache();
   await ensureBaseDir();
   const payload: AppState = {currentIdentity: name};
-  await RNFS.writeFile(STATE_FILE, JSON.stringify(payload), 'utf8');
+  await writeFileAtomic(STATE_FILE, JSON.stringify(payload));
+  clearMailDataCache();
 }
 
 export async function getCurrentIdentity(): Promise<string | null> {

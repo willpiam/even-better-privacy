@@ -152,7 +152,9 @@ it.each(['confirmed', 'fulfilled'] as const)(
 
     expect(selectMailAccount).toHaveBeenCalledWith(signup.identityName, mailbox.accountId);
     expect(setCurrentIdentity).toHaveBeenCalledWith(signup.identityName);
-    expect(mockNavigate).toHaveBeenCalledWith('MailTab', {screen: 'MailInbox'});
+    expect(mockNavigate).toHaveBeenCalledWith('MailTab', {
+      state: {routes: [{name: 'MailInbox'}]},
+    });
     expect(mockNavigate.mock.invocationCallOrder[0]).toBeGreaterThan(
       Math.max(
         jest.mocked(selectMailAccount).mock.invocationCallOrder[0],

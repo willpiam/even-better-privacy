@@ -3,7 +3,6 @@ import {useFocusEffect} from '@react-navigation/native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {MoreStackParamList} from '../navigation/AppNavigator';
 import Screen from '../components/Screen';
-import PlaceHeader from '../components/PlaceHeader';
 import SectionTitle from '../components/SectionTitle';
 import ListRow from '../components/ListRow';
 import ListSection from '../components/ListSection';
@@ -27,7 +26,6 @@ export default function MoreScreen({navigation}: Props): JSX.Element {
 
   return (
     <Screen scroll>
-      <PlaceHeader title="Your space" />
       <SectionTitle>Preferences</SectionTitle>
       <ListSection>
         <ListRow

@@ -8,10 +8,11 @@ jest.mock('@react-navigation/native', () => ({
     require('react').useEffect(callback, [callback]),
 }));
 jest.mock('../src/services/storage', () => ({
+  getCurrentIdentity: jest.fn(),
   getCurrentIdentityRequired: jest.fn(),
 }));
 jest.mock('../src/services/mail/accountStore', () => ({
-  getMailSecretsStatus: jest.fn(),
+  MailSecretsLockedError: class extends Error {},
   resolveSelectedAccount: jest.fn(),
 }));
 jest.mock('../src/services/mail/imap', () => ({
@@ -32,9 +33,12 @@ jest.mock('../src/screens/mail/MailAppearance', () => ({
 
 import MailInboxScreen from '../src/screens/mail/MailInboxScreen';
 import AppButton from '../src/components/AppButton';
-import {getCurrentIdentityRequired} from '../src/services/storage';
 import {
-  getMailSecretsStatus,
+  getCurrentIdentity,
+  getCurrentIdentityRequired,
+} from '../src/services/storage';
+import {
+  MailSecretsLockedError,
   resolveSelectedAccount,
 } from '../src/services/mail/accountStore';
 import {
@@ -44,7 +48,9 @@ import {
 
 type Props = React.ComponentProps<typeof MailInboxScreen>;
 const navigation = {
+  isFocused: () => true,
   navigate: jest.fn(),
+  replace: jest.fn(),
   setOptions: jest.fn(),
 } as unknown as Props['navigation'];
 const message = {
@@ -95,18 +101,54 @@ async function mount() {
     );
   });
 }
+async function selectFolder(name: string) {
+  await act(async () => press('Choose folder. Inbox'));
+  await act(async () => press(name));
+}
 beforeEach(() => {
   clearMailDataCache();
   jest.clearAllMocks();
+  jest.mocked(getCurrentIdentity).mockResolvedValue('Personal');
   jest.mocked(getCurrentIdentityRequired).mockResolvedValue('Personal');
-  jest
-    .mocked(getMailSecretsStatus)
-    .mockResolvedValue({locked: false, inMemory: true} as never);
   jest.mocked(resolveSelectedAccount).mockResolvedValue({
     account: {id: 'account', config: {fromEmail: 'jamie@example.com'}},
     secrets: {},
   } as never);
   jest.mocked(listMailboxMessages).mockResolvedValue(mailbox);
+});
+
+it('opens setup when the active identity has no mailbox', async () => {
+  jest.mocked(resolveSelectedAccount).mockResolvedValue(null);
+  await mount();
+  expect(navigation.replace).toHaveBeenCalledWith('MailAccounts');
+  expect(listMailboxMessages).not.toHaveBeenCalled();
+});
+
+it('reloads a focused inbox after the active identity changes', async () => {
+  await mount();
+  jest.mocked(getCurrentIdentity).mockResolvedValue('Work');
+  jest.mocked(listMailboxMessages).mockResolvedValue({
+    ...mailbox,
+    messages: [{...message, subject: 'Work mail'}],
+  });
+  await act(async () => clearMailDataCache());
+  expect(resolveSelectedAccount).toHaveBeenLastCalledWith('Work');
+  expect(text()).toContain('Work mail');
+  expect(text()).not.toContain(message.subject);
+});
+
+it('gives a configured locked mailbox a way to unlock or recover', async () => {
+  jest
+    .mocked(resolveSelectedAccount)
+    .mockRejectedValue(new MailSecretsLockedError());
+  await mount();
+  expect(navigation.replace).not.toHaveBeenCalled();
+  expect(listMailboxMessages).not.toHaveBeenCalled();
+  expect(text()).toContain('Unlock your identity to load messages.');
+  await act(async () => press('Mailbox setup and recovery'));
+  expect(navigation.navigate).toHaveBeenCalledWith('MailAccounts', {
+    recovery: true,
+  });
 });
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
@@ -127,7 +169,7 @@ it('shows unread context and opens a sent message using the resolved mailbox pat
   jest
     .mocked(listMailboxMessages)
     .mockResolvedValue({...mailbox, folder: '[Gmail]/Sent Mail'});
-  await act(async () => press('Sent'));
+  await selectFolder('Sent');
   expect(listMailboxMessages).toHaveBeenLastCalledWith(
     expect.anything(),
     expect.anything(),
@@ -194,7 +236,7 @@ it('keeps page size and custom mailbox controls available', async () => {
     expect.anything(),
     expect.objectContaining({limit: 100}),
   );
-  await act(async () => press('Custom'));
+  await selectFolder('Custom');
   const custom = tree.root
     .findAllByType(TextInput)
     .find(node => node.props.placeholder === '[Gmail]/Sent Mail')!;
@@ -229,7 +271,7 @@ it('does not let a late inbox request overwrite the newly selected folder', asyn
     messages: [{...message, subject: 'Sent message'}],
     folder: 'Sent',
   });
-  await act(async () => press('Sent'));
+  await selectFolder('Sent');
   await act(async () => finish(mailbox));
   expect(text()).toContain('Sent message');
   expect(text()).not.toContain('Hello there');

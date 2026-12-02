@@ -22,7 +22,6 @@ import {
   getCurrentIdentity,
   importIdentity,
   listIdentities,
-  setCurrentIdentity,
 } from '../services/storage';
 import type {StoredIdentityMeta} from '../types';
 import {getMailTestMode, getServerUrl} from '../services/settings';
@@ -31,7 +30,6 @@ import {reconcilePendingSignups} from '../services/mail/reconcileSignup';
 import {PROTOCOL_VERSION} from '../ebpCore';
 import Screen from '../components/Screen';
 import AppButton from '../components/AppButton';
-import SectionTitle from '../components/SectionTitle';
 import ListRow from '../components/ListRow';
 import Card from '../components/Card';
 import StatusBanner from '../components/StatusBanner';
@@ -39,14 +37,16 @@ import {statusKind} from '../theme/statusKind';
 import {colors, layout, radius, spacing, typography} from '../theme/tokens';
 import {usePlaceTheme} from '../theme/PlaceTheme';
 import {shortFingerprint} from '../ebpCore';
-import PlaceHeader from '../components/PlaceHeader';
+import FoxArt from '../components/FoxArt';
 import AppIcon from '../components/AppIcon';
 
 type Props = NativeStackScreenProps<IdentitiesStackParamList, 'IdentitiesHome'>;
 
 export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
   const {accent, pale} = usePlaceTheme();
-  const [identities, setIdentities] = useState<StoredIdentityMeta[]>([]);
+  const [identities, setIdentities] = useState<StoredIdentityMeta[] | null>(
+    null,
+  );
   const [currentIdentity, setCurrentIdentityValue] = useState<string | null>(
     null,
   );
@@ -116,17 +116,14 @@ export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
             (pressed || menuOpen) && {backgroundColor: pale},
           ]}
           onPress={() => setMenuOpen(open => !open)}>
-          <AppIcon name="plus" color={accent} />
+          <AppIcon name="plus" size={18} color={accent} />
+          <Text style={[styles.headerLabel, {color: accent}]}>
+            Add identity
+          </Text>
         </Pressable>
       ),
     });
   }, [navigation, menuOpen, accent, pale]);
-
-  const onSelectIdentity = async (name: string) => {
-    await setCurrentIdentity(name);
-    setCurrentIdentityValue(name);
-    navigation.navigate('IdentityDetail', {identityName: name});
-  };
 
   const onImport = async () => {
     setStatus('');
@@ -169,13 +166,37 @@ export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
         accessibilityElementsHidden={menuOpen}
         importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}
         ListHeaderComponent={
-          <View style={styles.intro}>
-            <PlaceHeader
-              title="Your identities"
-              subtitle="Manage the keys you use to sign and decrypt."
-            />
-            <StatusBanner message={status} kind={statusKind(status)} />
-            {signupAction ? (
+          status || signupAction ? (
+            <View style={styles.intro}>
+              <StatusBanner message={status} kind={statusKind(status)} />
+              {signupAction ? (
+                <AppButton
+                  title={
+                    signupAction === 'resume'
+                      ? 'Resume email setup'
+                      : signupAction === 'restore'
+                      ? 'Restore mailbox access'
+                      : 'Manage unfinished email purchases'
+                  }
+                  testID="identities-resume-onboarding"
+                  variant={signupAction === 'manage' ? 'secondary' : undefined}
+                  onPress={() => navigation.navigate('OnboardingWizard')}
+                />
+              ) : null}
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={
+          identities ? (
+            <View style={styles.empty} testID="identities-empty">
+              <FoxArt place="identities" size={132} />
+              <Text accessibilityRole="header" style={styles.emptyTitle}>
+                No identities yet
+              </Text>
+              <Text style={styles.emptySub}>
+                Set up an EBP mailbox or use Add identity to create or import
+                your keys.
+              </Text>
               <AppButton
                 title={
                   signupAction === 'resume'
@@ -188,23 +209,8 @@ export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
                 variant={signupAction === 'manage' ? 'secondary' : undefined}
                 onPress={() => navigation.navigate('OnboardingWizard')}
               />
-            ) : null}
-            <SectionTitle>{`Local identities · ${identities.length}`}</SectionTitle>
-          </View>
-        }
-        ListEmptyComponent={
-          <View style={styles.empty} testID="identities-empty">
-            <Text style={styles.emptyTitle}>No identities yet</Text>
-            <Text style={styles.emptySub}>
-              Create a quantum-secure email address and keys, or use + to create
-              or import an identity.
-            </Text>
-            <AppButton
-              title="Get started with EBP email"
-              testID="identities-onboarding-empty"
-              onPress={() => navigation.navigate('OnboardingWizard')}
-            />
-          </View>
+            </View>
+          ) : null
         }
         renderItem={({item, index}) => (
           <ListRow
@@ -212,17 +218,21 @@ export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
             avatarText={item.name}
             title={item.name}
             subtitle={shortFingerprint(item.fingerprint)}
-            badge={item.name === currentIdentity ? 'Current' : undefined}
-            onPress={() => onSelectIdentity(item.name)}
-            showDivider={index < identities.length - 1}
+            badge={item.name === currentIdentity ? 'Active' : undefined}
+            onPress={() =>
+              navigation.navigate('IdentityDetail', {identityName: item.name})
+            }
+            showDivider={index + 1 < (identities?.length ?? 0)}
           />
         )}
         ListFooterComponent={
-          <Text style={styles.meta}>
-            Server: <Text style={styles.metaStrong}>{serverUrl || '—'}</Text>
-            {'\n'}Protocol:{' '}
-            <Text style={styles.metaStrong}>{PROTOCOL_VERSION}</Text>
-          </Text>
+          identities?.length ? (
+            <Text style={styles.meta}>
+              Server: <Text style={styles.metaStrong}>{serverUrl || '—'}</Text>
+              {'\n'}Protocol:{' '}
+              <Text style={styles.metaStrong}>{PROTOCOL_VERSION}</Text>
+            </Text>
+          ) : null
         }
       />
       {menuOpen ? (
@@ -270,12 +280,15 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   headerAction: {
-    minWidth: layout.controlHeight,
     minHeight: layout.controlHeight,
+    maxWidth: 164,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.sm,
+    flexDirection: 'row',
+    gap: spacing.xs,
     alignItems: 'center',
-    justifyContent: 'center',
   },
+  headerLabel: {fontSize: typography.body, fontWeight: '600', flexShrink: 1},
   menu: {
     position: 'absolute',
     top: 0,
@@ -299,7 +312,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontWeight: '600',
   },
-  empty: {paddingHorizontal: layout.gutter, gap: spacing.md},
+  empty: {alignItems: 'center', padding: layout.gutter, gap: spacing.md},
   emptyTitle: {
     fontSize: typography.title,
     fontWeight: '600',
@@ -308,5 +321,6 @@ const styles = StyleSheet.create({
   emptySub: {
     fontSize: typography.body,
     color: colors.muted,
+    textAlign: 'center',
   },
 });

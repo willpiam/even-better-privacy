@@ -1,23 +1,11 @@
 import {useIdentityUnlock} from '../../hooks/useIdentityUnlock';
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import {
-  BackHandler,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, {useCallback, useRef, useState} from 'react';
+import {StyleSheet, Text, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import type {MailStackParamList} from '../../navigation/AppNavigator';
 import {
+  getCurrentIdentity,
   getCurrentIdentityRequired,
   readCurrentIdentityPublic,
 } from '../../services/storage';
@@ -39,24 +27,26 @@ import {
 } from '../../services/mail/ebpSignup';
 import Screen from '../../components/Screen';
 import AppButton from '../../components/AppButton';
-import AppIcon from '../../components/AppIcon';
 import BusyOverlay from '../../components/BusyOverlay';
-import Card from '../../components/Card';
-import ListRow from '../../components/ListRow';
+import FoxArt from '../../components/FoxArt';
+import InlineBusy from '../../components/InlineBusy';
 import StatusBanner from '../../components/StatusBanner';
 import {useSecretPrompt} from '../../hooks/useSecretPrompt';
 import {statusKind} from '../../theme/statusKind';
-import {layout, radius, spacing, typography} from '../../theme/tokens';
+import {radius, spacing, typography} from '../../theme/tokens';
 import {mailColors as colors} from './MailAppearance';
-import PlaceHeader from '../../components/PlaceHeader';
 
 type Props = NativeStackScreenProps<MailStackParamList, 'MailAccounts'>;
 
-export default function MailAccountsScreen({navigation}: Props): JSX.Element {
+export default function MailAccountsScreen({
+  navigation,
+  route,
+}: Props): JSX.Element {
+  const recovery = route.params?.recovery === true;
   const {promptSecret, secretPrompt} = useSecretPrompt();
   const {ensureUnlocked, unlockPrompt} = useIdentityUnlock();
   const [mailbox, setMailbox] = useState<{
-    identityName: string;
+    identityName: string | null;
     email: string | null;
   }>();
   const [secretsLocked, setSecretsLocked] = useState(false);
@@ -65,97 +55,85 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
   const [needsRestore, setNeedsRestore] = useState(false);
   const [restoreEmail, setRestoreEmail] = useState<string>();
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const hasMailbox = mailbox?.email != null;
-  const promptedThisFocus = useRef(false);
   const refreshVersion = useRef(0);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const subscription = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => {
-        setMenuOpen(false);
-        return true;
-      },
-    );
-    return () => subscription.remove();
-  }, [menuOpen]);
-
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      headerRight: hasMailbox
-        ? () => (
-            <Pressable
-              testID="mail-add"
-              accessibilityRole="button"
-              accessibilityLabel="Add mail account"
-              accessibilityState={{expanded: menuOpen}}
-              style={({pressed}) => [
-                styles.headerAction,
-                (pressed || menuOpen) && styles.headerActionActive,
-              ]}
-              onPress={() => setMenuOpen(open => !open)}>
-              <AppIcon name="plus" color={colors.accent} />
-            </Pressable>
-          )
-        : undefined,
-    });
-  }, [navigation, hasMailbox, menuOpen]);
-
-  const refresh = useCallback(async (onLocked?: () => void) => {
-    const version = ++refreshVersion.current;
-    const name = await getCurrentIdentityRequired();
-    const store = await readMailStore(name);
-    if (version !== refreshVersion.current) return;
-    const accountId = resolveSelectedAccountId(store);
-    const account = store.accounts.find(item => item.id === accountId);
-    setMailbox({
-      identityName: name,
-      email: account
-        ? account.config.fromEmail || account.config.username
-        : null,
-    });
-    const secretStatus = await getMailSecretsStatus(name);
-    if (version !== refreshVersion.current) return;
-    const locked = secretStatus.locked && !secretStatus.inMemory;
-    setSecretsLocked(locked);
-    // Unlock is a local decision; server discovery must not delay the prompt.
-    if (locked) onLocked?.();
-    setNeedsRestore(false);
-    setRestoreEmail(undefined);
-    try {
-      const server = await getServerUrl();
-      const identity = await readCurrentIdentityPublic();
-      if (identity?.name === name) {
-        const cfg = await fetchEbpSignupConfig(server, isExperimentalFingerprint(identity.publicData.fingerprint));
-        if (!cfg.enabled) return;
-        const publication = await lookupVerifiedManagedEmail(
-          server,
-          identity.publicData.fingerprint,
-          cfg.domain,
-        );
-        if (version !== refreshVersion.current) return;
-        const local = store.accounts.find(({config}) => {
-          const address = config.fromEmail || config.username;
-          return typeof publication === 'string'
-            ? emailDetailMatches('email', publication, address)
-            : !!publication && emailDetailMatches('opaque::email', publication.opaqueHash, address);
-        });
-        setRestoreEmail(typeof publication === 'string' ? publication : local?.config.fromEmail || local?.config.username);
-        // Locked credentials need unlocking, not a mailbox password reset.
-        const secrets = local ? getMailSecretsInMemory(name, local.id) : null;
-        setNeedsRestore(
-          Boolean(
-            publication &&
-              (!local || (!secretStatus.locked && !secrets?.imapPassword)),
-          ),
-        );
+  const refresh = useCallback(
+    async (onLocked?: () => void) => {
+      const version = ++refreshVersion.current;
+      const name = await getCurrentIdentity();
+      if (version !== refreshVersion.current) return;
+      if (!name) {
+        setMailbox({identityName: null, email: null});
+        return;
       }
-    } catch {
-      // Mail remains available if managed mailbox discovery fails.
-    }
-  }, []);
+      const store = await readMailStore(name);
+      if (version !== refreshVersion.current) return;
+      const accountId = resolveSelectedAccountId(store);
+      const account = store.accounts.find(item => item.id === accountId);
+      if (account && !recovery) {
+        navigation.replace('MailInbox');
+        return;
+      }
+      setMailbox({
+        identityName: name,
+        email: account
+          ? account.config.fromEmail || account.config.username
+          : null,
+      });
+      const secretStatus = await getMailSecretsStatus(name);
+      if (version !== refreshVersion.current) return;
+      const locked = secretStatus.locked && !secretStatus.inMemory;
+      setSecretsLocked(locked);
+      // Unlock is a local decision; server discovery must not delay the prompt.
+      if (locked) onLocked?.();
+      setNeedsRestore(false);
+      setRestoreEmail(undefined);
+      try {
+        const server = await getServerUrl();
+        const identity = await readCurrentIdentityPublic();
+        if (identity?.name === name) {
+          const cfg = await fetchEbpSignupConfig(
+            server,
+            isExperimentalFingerprint(identity.publicData.fingerprint),
+          );
+          if (!cfg.enabled) return;
+          const publication = await lookupVerifiedManagedEmail(
+            server,
+            identity.publicData.fingerprint,
+            cfg.domain,
+          );
+          if (version !== refreshVersion.current) return;
+          const local = store.accounts.find(({config}) => {
+            const address = config.fromEmail || config.username;
+            return typeof publication === 'string'
+              ? emailDetailMatches('email', publication, address)
+              : !!publication &&
+                  emailDetailMatches(
+                    'opaque::email',
+                    publication.opaqueHash,
+                    address,
+                  );
+          });
+          setRestoreEmail(
+            typeof publication === 'string'
+              ? publication
+              : local?.config.fromEmail || local?.config.username,
+          );
+          // Locked credentials need unlocking, not a mailbox password reset.
+          const secrets = local ? getMailSecretsInMemory(name, local.id) : null;
+          setNeedsRestore(
+            Boolean(
+              publication &&
+                (!local || (!secretStatus.locked && !secrets?.imapPassword)),
+            ),
+          );
+        }
+      } catch {
+        // Mail remains available if managed mailbox discovery fails.
+      }
+    },
+    [navigation, recovery],
+  );
 
   const unlockMailWithIdentity = useCallback(async () => {
     setUnlocking(true);
@@ -172,42 +150,25 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
     }
   }, [refresh, ensureUnlocked]);
 
-  const requestIdentityUnlock = useCallback(async () => {
-    await unlockMailWithIdentity();
-  }, [unlockMailWithIdentity]);
-
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-  const requestIdentityUnlockRef = useRef(requestIdentityUnlock);
-  requestIdentityUnlockRef.current = requestIdentityUnlock;
-
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      promptedThisFocus.current = false;
       setMailbox(undefined);
       setSecretsLocked(false);
       setNeedsRestore(false);
       setStatus('');
-      void (async () => {
-        try {
-          await refreshRef.current(() => {
-            if (cancelled || promptedThisFocus.current) return;
-            promptedThisFocus.current = true;
-            void requestIdentityUnlockRef.current();
-          });
-        } catch (error) {
-          if (!cancelled) {
-            setStatus(error instanceof Error ? error.message : String(error));
-          }
+      refresh(() => {
+        if (!cancelled) void unlockMailWithIdentity();
+      }).catch(error => {
+        if (!cancelled) {
+          setStatus(error instanceof Error ? error.message : String(error));
         }
-      })();
+      });
       return () => {
         cancelled = true;
-        setMenuOpen(false);
         refreshVersion.current += 1;
       };
-    }, []),
+    }, [refresh, unlockMailWithIdentity]),
   );
 
   const onRestoreMailbox = async () => {
@@ -254,144 +215,100 @@ export default function MailAccountsScreen({navigation}: Props): JSX.Element {
   };
 
   return (
-    <Screen contentStyle={styles.content}>
+    <Screen scroll>
       {secretPrompt}
       {unlockPrompt}
       <BusyOverlay
         visible={unlocking || busyMessage !== null}
         message={busyMessage ?? 'Unlocking mail secrets…'}
       />
-      <ScrollView
-        style={styles.body}
-        contentContainerStyle={styles.bodyContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        accessibilityElementsHidden={menuOpen}
-        importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}>
-        <PlaceHeader
-          place="mail"
-          title="Your mail"
-          subtitle={mailbox?.email ?? ''}
-          eyebrow={`CURRENT IDENTITY · ${mailbox?.identityName ?? '…'}`}
-        />
-        {hasMailbox ? (
-          <AppButton
-            title="Open inbox"
-            onPress={() => navigation.navigate('MailInbox')}
-          />
-        ) : null}
-        <StatusBanner message={status} kind={statusKind(status)} />
-
-        {secretsLocked ? (
-          <View style={styles.lockedBanner}>
-            <Text style={styles.lockedText}>
-              Mail secrets are locked for this session.
-            </Text>
-            <AppButton
-              title="Unlock"
-              variant="secondary"
-              disabled={unlocking}
-              onPress={() => void requestIdentityUnlock()}
-            />
-          </View>
-        ) : null}
-
-        {mailbox?.email === null ? (
-          <>
-            <Text style={styles.empty}>No mail accounts yet.</Text>
-            <AppButton
-              title="Create an EBP email address"
-              testID="mail-onboarding"
-              onPress={() => navigation.navigate('OnboardingWizard')}
-            />
-          </>
-        ) : null}
-        {needsRestore ? (
-          <AppButton
-            title="Restore mailbox access"
-            testID="mail-restore-access"
-            variant="secondary"
-            onPress={() => void onRestoreMailbox()}
-          />
-        ) : null}
-        {mailbox?.email === null ? (
-          <AppButton
-            title="Add account"
-            testID="mail-add-account"
-            variant="secondary"
-            onPress={() => navigation.navigate('MailAccountSetup', {})}
-          />
-        ) : null}
-      </ScrollView>
-      {menuOpen ? (
-        <View style={StyleSheet.absoluteFill}>
-          <Pressable
-            testID="mail-menu-dismiss"
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss mail account menu"
-            style={StyleSheet.absoluteFill}
-            onPress={() => setMenuOpen(false)}
-          />
-          <Card style={styles.menu}>
-            <ListRow
-              testID="mail-add-account"
-              title="Add account"
-              showChevron={false}
-              onPress={() => {
-                setMenuOpen(false);
-                navigation.navigate('MailAccountSetup', {});
-              }}
-            />
-            <ListRow
-              testID="mail-onboarding"
-              title="Create an EBP email address"
-              showChevron={false}
-              showDivider={false}
-              onPress={() => {
-                setMenuOpen(false);
-                navigation.navigate('OnboardingWizard');
-              }}
-            />
-          </Card>
+      {mailbox?.email === null ? (
+        <View style={styles.empty}>
+          <FoxArt place="mail" size={132} />
+          <Text accessibilityRole="header" style={styles.emptyTitle}>
+            Set up your mail
+          </Text>
+          <Text style={styles.hint}>
+            Create an EBP address or connect an existing mail account.
+          </Text>
         </View>
+      ) : mailbox?.email ? (
+        <Text selectable style={styles.address}>
+          {mailbox.email}
+        </Text>
+      ) : !status ? (
+        <InlineBusy message="Checking mail setup…" />
+      ) : null}
+      <StatusBanner message={status} kind={statusKind(status)} />
+      {secretsLocked ? (
+        <View style={styles.lockedBanner}>
+          <Text style={styles.lockedText}>
+            Unlock your identity to access your mail.
+          </Text>
+          <AppButton
+            title="Unlock"
+            variant="secondary"
+            disabled={unlocking}
+            onPress={() => void unlockMailWithIdentity()}
+          />
+        </View>
+      ) : null}
+      {needsRestore ? (
+        <AppButton
+          title="Restore mailbox access"
+          testID="mail-restore-access"
+          onPress={() => void onRestoreMailbox()}
+        />
+      ) : null}
+      {mailbox?.email === null ? (
+        <>
+          <AppButton
+            title="Create an EBP email address"
+            testID="mail-onboarding"
+            variant={needsRestore ? 'secondary' : undefined}
+            onPress={() => navigation.navigate('OnboardingWizard')}
+          />
+          {mailbox.identityName ? (
+            <AppButton
+              title="Add account"
+              testID="mail-add-account"
+              variant="secondary"
+              onPress={() => navigation.navigate('MailAccountSetup', {})}
+            />
+          ) : (
+            <AppButton
+              title="Go to identities"
+              variant="secondary"
+              onPress={() => navigation.getParent()?.navigate('IdentitiesTab')}
+            />
+          )}
+        </>
+      ) : null}
+      {mailbox?.email ? (
+        <AppButton
+          title="Mail account settings"
+          variant="secondary"
+          onPress={() =>
+            navigation.getParent()?.navigate('MoreTab', {
+              screen: 'MailAccountSettings',
+              initial: false,
+            })
+          }
+        />
       ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {padding: 0, paddingBottom: 0},
-  body: {flex: 1},
-  bodyContent: {
-    padding: layout.gutter,
-    paddingBottom: 32,
-    gap: 14,
+  empty: {alignItems: 'center', gap: spacing.sm},
+  emptyTitle: {
+    color: colors.text,
+    fontSize: typography.title,
+    fontWeight: '600',
   },
-  headerAction: {
-    minWidth: layout.controlHeight,
-    minHeight: layout.controlHeight,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerActionActive: {backgroundColor: colors.pale},
-  menu: {
-    position: 'absolute',
-    top: 0,
-    end: layout.gutter,
-    width: 260,
-    maxWidth: '88%',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: {width: 0, height: 3},
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-  },
-  empty: {
-    color: colors.muted,
-    fontSize: typography.body,
-    paddingVertical: spacing.md,
-  },
+  hint: {color: colors.muted, fontSize: typography.body, textAlign: 'center'},
+  address: {color: colors.text, fontSize: typography.row, fontWeight: '600'},
   lockedBanner: {
     borderWidth: 1,
     borderColor: '#f59e0b',
