@@ -211,9 +211,7 @@ export default function IdentitiesHomeScreen({navigation}: Props): JSX.Element {
             testID={`identity-row-${item.name}`}
             avatarText={item.name}
             title={item.name}
-            subtitle={`${
-              item.signingKeyType === 'sphincs' ? 'SLH-DSA' : 'ML-DSA'
-            } · ${shortFingerprint(item.fingerprint)}`}
+            subtitle={shortFingerprint(item.fingerprint)}
             badge={item.name === currentIdentity ? 'Current' : undefined}
             onPress={() => onSelectIdentity(item.name)}
             showDivider={index < identities.length - 1}
