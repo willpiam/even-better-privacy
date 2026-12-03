@@ -10,6 +10,12 @@ The Tauri configuration currently treats Linux AppImage as the primary bundled
 target. macOS and Windows release artifacts are produced by the external desktop
 build scripts rather than by a checked-in Tauri bundle target.
 
+Publish the Linux binary as `EBP.AppImage` on GitHub Releases. After publishing
+a new x86-64 Linux build, update `version` and `checksum` in
+[`website/install-linux.sh`](../website/install-linux.sh) with the release tag
+and SHA-256 digest. Deploy the website so the same command installs the new
+version.
+
 The desktop workspace is served from `gui/`. Its place palettes and local
 watercolor atlases match the mobile app. `gui/styles.css` contains shared
 workflow components; `gui/workspace.css` defines the desktop shell, themes,

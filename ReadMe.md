@@ -14,16 +14,24 @@ Project page: [pqpost.com](https://pqpost.com/)
 ## Installation
 
 All released application files will come with an EBP signature from
-[ebpdk1m6l96sg6xpwcspl5yn9zph8j82x7ujsuuwl5gwqhctgmndjtvvjq5vwp99](https://keys.pqpost.com/api/v1/identity/ebpdk1m6l96sg6xpwcspl5yn9zph8j82x7ujsuuwl5gwqhctgmndjtvvjq5vwp99)
+[ebpdk1st5530ljl5cktk44spfkczql42nvkhlsc8j7s92x4yqn7r72yd3s8z6n0d](https://keys.pqpost.com/api/v1/identity/ebpdk1st5530ljl5cktk44spfkczql42nvkhlsc8j7s92x4yqn7r72yd3s8z6n0d)
 
 ### For Linux
 
-- Navigate to
-  [the releases page](https://github.com/willpiam/even-better-privacy/releases)
-- Locate the latest release and click the "Assets" dropdown
-- Select the `.AppImage` file and download it
-- Once downloaded, make sure it has permission to run as a program
-- Double-click the downloaded file to launch the EBP program
+On x86-64 Linux with `curl`, paste this command into your terminal as your
+desktop user.
+
+```sh
+sh -c 'script=$(curl -qfsSL --proto =https --proto-redir =https https://pqpost.com/install-linux.sh) && exec sh -c "$script"'
+```
+
+Once it finishes, open **Even Better Privacy** from your applications menu. The
+[installer source](./website/install-linux.sh) checks the AppImage's SHA-256
+digest and extracts the app so it can launch without FUSE or `sudo`.
+The desktop build uses glibc and the OpenGL ES runtime (`libGLESv2.so.2`).
+
+You can also download the AppImage and its EBP signature from the
+[releases page](https://github.com/willpiam/even-better-privacy/releases).
 
 ### For Mac
 

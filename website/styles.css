@@ -239,6 +239,24 @@ code {
   font-size: 0.87rem;
 }
 
+.install-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.install-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+  font-size: 0.9rem;
+}
+
+.install-actions .button {
+  padding: 0.45rem 0.75rem;
+}
+
 .split {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
