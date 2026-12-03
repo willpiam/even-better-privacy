@@ -17,6 +17,7 @@ import {getServerUrl} from './settings';
 import {ensureAppDirs, getContactsDir} from './storage';
 import {
   apiUrl,
+  canEncryptMailToContact,
   contactMatchesEmail,
   emailsEqualIgnoreCase,
   getDetailValue,
@@ -107,10 +108,11 @@ export async function findContactsByEmail(
   const contacts = snapshot ?? await listContacts();
   const matches: StoredContact[] = [];
   for (const item of contacts) {
+    if (!canEncryptMailToContact(item.contact, trimmed)) {
+      continue;
+    }
     const matchesLocalEmail =
       item.localEmail &&
-      !item.contact.revoked &&
-      !item.contact.revokedDetails?.includes('email') &&
       emailsEqualIgnoreCase(item.localEmail, normalized);
     if (
       !matchesLocalEmail &&
@@ -123,6 +125,7 @@ export async function findContactsByEmail(
     const resolved = item.contact.resolvedOpaqueDetails?.['opaque::email'];
     if (
       opaqueHash &&
+      !item.contact.revokedDetails?.includes('opaque::email') &&
       sha256Hex(trimmed) === opaqueHash &&
       !(resolved && emailsEqualIgnoreCase(resolved, normalized))
     ) {
@@ -163,6 +166,14 @@ export async function resolveVerifiedRecipient(
   }
   const serverMatch = await lookupVerifiedEmail(await getServerUrl(), email);
   if (serverMatch.status !== 'unique') return {status: serverMatch.status === 'ambiguous' ? 'ambiguous' : 'none'};
+  if (
+    contacts.some(
+      ({contact}) => contact.fingerprint === serverMatch.fingerprint &&
+        !canEncryptMailToContact(contact, email),
+    )
+  ) {
+    return {status: 'none'};
+  }
   const decision = decideRecipientResolution({
     localEmailMatches: [],
     serverMatch,

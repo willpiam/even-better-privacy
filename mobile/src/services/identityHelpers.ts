@@ -1,6 +1,6 @@
-import type {ExternalIdentity} from '../ebpCore';
-import {computeExternalFingerprint} from '../ebpCore';
-import {isEncryptionKeyType} from '../ebpCore';
+import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
+import {computeExternalFingerprint} from '../../../core/Fingerprint.ts';
+import {isEncryptionKeyType} from '../../../core/KemProfiles.ts';
 
 export function fingerprintFromPublicIdentity(
   publicIdentity: Record<string, unknown>,

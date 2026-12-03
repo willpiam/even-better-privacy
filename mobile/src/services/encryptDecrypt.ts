@@ -54,12 +54,15 @@ export async function encryptMessage(params: {
       params.password,
     );
   }
-  return encryptMessageWithIdentity({
-    message: params.message,
-    recipient: contact,
-    identity,
-    sign: params.sign,
-  });
+  return encryptMessageWithIdentity(
+    {
+      message: params.message,
+      recipient: contact,
+      identity,
+      sign: params.sign,
+    },
+    Identity.EncryptFor,
+  );
 }
 
 export async function decryptMessage(params: {

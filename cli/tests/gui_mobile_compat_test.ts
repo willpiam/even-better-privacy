@@ -8,10 +8,11 @@ import {
   decryptMessageWithIdentity,
   encryptMessageWithIdentity,
 } from "../../mobile/src/services/encryptDecryptLogic.ts";
+import { signMessageWithIdentity } from "../../mobile/src/services/signVerifyLogic.ts";
 import {
-  signMessageWithIdentity,
-  verifyMessagePayload,
-} from "../../mobile/src/services/signVerifyLogic.ts";
+  asMessageDecryptor,
+  verifyMobileMessage,
+} from "../../test/helpers/mobileCrypto.ts";
 
 // The GUI signs and encrypts through its local backend. Mobile sign, verify,
 // encrypt, and decrypt go through the helpers the app screens call. Identities
@@ -136,18 +137,6 @@ async function guiVerify(
   return res.body.verified === true;
 }
 
-function mobileVerify(
-  payload: JsonRecord,
-  sender: ExternalIdentity,
-  message?: string,
-): boolean {
-  return verifyMessagePayload({
-    payload,
-    publicIdentity: sender,
-    ...(message === undefined ? {} : { message }),
-  }).verified;
-}
-
 Deno.test("GUI and mobile accept each other's payloads", async () => {
   await initSecurity({ persist: false, host: "127.0.0.1", port: 8787 });
   const home = await Deno.makeTempDir({ prefix: "ebp-gui-mobile-" });
@@ -170,11 +159,11 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
     const guiAttached = await guiSign(home, "alice");
     assertEquals(guiAttached.type, "ebp-signed-message");
     assert(
-      mobileVerify(guiAttached, alicePublic),
+      await verifyMobileMessage(guiAttached, alicePublic),
       "mobile rejected a salted GUI signature",
     );
     assertEquals(
-      mobileVerify({
+      await verifyMobileMessage({
         ...guiAttached,
         signature: tamperSignature(String(guiAttached.signature)),
       }, alicePublic),
@@ -185,24 +174,24 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
     const guiUnsalted = await guiSign(home, "alice", { includeSalt: false });
     assertEquals(guiUnsalted.salt, "");
     assert(
-      mobileVerify(guiUnsalted, alicePublic),
+      await verifyMobileMessage(guiUnsalted, alicePublic),
       "mobile rejected an unsalted GUI signature",
     );
 
     const guiDetached = await guiSign(home, "alice", { detached: true });
     assertEquals(guiDetached.type, "ebp-signature");
     assert(
-      mobileVerify(guiDetached, alicePublic, MESSAGE),
+      await verifyMobileMessage(guiDetached, alicePublic, MESSAGE),
       "mobile rejected a detached GUI signature",
     );
 
     const guiSphincs = await guiSign(home, "carol", { includeSalt: false });
     assert(
-      mobileVerify(guiSphincs, carolPublic),
+      await verifyMobileMessage(guiSphincs, carolPublic),
       "mobile rejected a GUI SPHINCS+ signature",
     );
 
-    const mobileAttached = signMessageWithIdentity(alice, MESSAGE, {
+    const mobileAttached = await signMessageWithIdentity(alice, MESSAGE, {
       includeIdentity: true,
     });
     assertEquals(mobileAttached.type, "ebp-signed-message");
@@ -220,7 +209,7 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
       "GUI accepted a tampered mobile signature",
     );
 
-    const mobileUnsalted = signMessageWithIdentity(alice, MESSAGE, {
+    const mobileUnsalted = await signMessageWithIdentity(alice, MESSAGE, {
       includeSalt: false,
     });
     assertEquals(mobileUnsalted.salt, "");
@@ -229,7 +218,7 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
       "GUI rejected an unsalted mobile signature",
     );
 
-    const mobileDetached = signMessageWithIdentity(alice, MESSAGE, {
+    const mobileDetached = await signMessageWithIdentity(alice, MESSAGE, {
       detached: true,
       includeIdentity: true,
     });
@@ -239,7 +228,7 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
       "GUI rejected a detached mobile signature",
     );
 
-    const mobileSphincs = signMessageWithIdentity(carol, MESSAGE, {
+    const mobileSphincs = await signMessageWithIdentity(carol, MESSAGE, {
       includeSalt: false,
     });
     assert(
@@ -255,17 +244,17 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
     });
     assertEquals(guiEncrypted.status, 200, JSON.stringify(guiEncrypted.body));
     assertEquals(guiEncrypted.body.type, "ebp-encrypted-message");
-    const mobileDecryptUnsigned = decryptMessageWithIdentity({
-      identity: bob,
+    const mobileDecryptUnsigned = await decryptMessageWithIdentity({
+      identity: asMessageDecryptor(bob),
       payload: guiEncrypted.body,
     });
     assertEquals(mobileDecryptUnsigned.message, MESSAGE);
     assertEquals(mobileDecryptUnsigned.verifyStatus, "unsigned");
 
-    const mobileEncrypted = encryptMessageWithIdentity({
+    const mobileEncrypted = await encryptMessageWithIdentity({
       message: MESSAGE,
       recipient: alicePublic,
-    });
+    }, Identity.EncryptFor);
     assertEquals(mobileEncrypted.type, "ebp-encrypted-message");
     const guiDecryptUnsigned = await guiPost("/api/v1/decrypt", {
       home,
@@ -294,20 +283,20 @@ Deno.test("GUI and mobile accept each other's payloads", async () => {
       200,
       JSON.stringify(guiSignedEncrypt.body),
     );
-    const mobileDecryptSigned = decryptMessageWithIdentity({
-      identity: bob,
+    const mobileDecryptSigned = await decryptMessageWithIdentity({
+      identity: asMessageDecryptor(bob),
       payload: guiSignedEncrypt.body,
       sender: alicePublic,
     });
     assertEquals(mobileDecryptSigned.message, MESSAGE);
     assertEquals(mobileDecryptSigned.verified, true);
 
-    const mobileSignedEncrypt = encryptMessageWithIdentity({
+    const mobileSignedEncrypt = await encryptMessageWithIdentity({
       message: MESSAGE,
       recipient: alicePublic,
       identity: bob,
       sign: true,
-    });
+    }, Identity.EncryptFor);
     assertEquals(mobileSignedEncrypt.type, "ebp-encrypted-signed-message");
     const guiDecryptSigned = await guiPost("/api/v1/decrypt", {
       home,

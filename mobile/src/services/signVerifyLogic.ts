@@ -3,14 +3,27 @@
  * Mobile UI wrappers in signVerify.ts load identities then call these.
  */
 import {sha256} from '@noble/hashes/sha2';
-import {Identity} from '../ebpCore';
-import type {ExternalIdentity} from '../ebpCore';
-import {toHex} from '../ebpCore';
-import {randomHex, buildFileSignMessage} from '../ebpCore';
+import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
+import {toHex} from '../../../core/Hex.ts';
+import {randomHex, buildFileSignMessage} from '../../../core/CryptoUtils.ts';
+import {sha256Hex} from '../../../core/MessageHash.ts';
 import {
   buildDetachedSignaturePayload,
   buildSignedMessagePayload,
-} from '../ebpCore';
+} from '../../../core/Payloads.ts';
+
+type SigningIdentity = {
+  readonly summary: ExternalIdentity;
+  toFingerprint(): string;
+  signMessage(message: string, salt?: string): string | Promise<string>;
+};
+
+type VerifySignature = (
+  identity: ExternalIdentity,
+  message: string,
+  signature: string,
+  salt: string,
+) => boolean | Promise<boolean>;
 
 export type SignMessageOptions = {
   detached?: boolean;
@@ -19,17 +32,13 @@ export type SignMessageOptions = {
   salt?: string;
 };
 
-function hashTextSha256Hex(value: string): string {
-  return toHex(sha256(new TextEncoder().encode(value)));
-}
-
 export function resolveSignSalt(options?: SignMessageOptions): string {
   const includeSalt = options?.includeSalt ?? true;
   return options?.salt ?? (includeSalt ? randomHex(16) : '');
 }
 
 export async function signMessageWithIdentity(
-  identity: Identity,
+  identity: SigningIdentity,
   message: string,
   options?: SignMessageOptions,
 ): Promise<Record<string, unknown>> {
@@ -38,7 +47,7 @@ export async function signMessageWithIdentity(
   }
   const salt = resolveSignSalt(options);
   const signature = await identity.signMessage(message, salt);
-  const messageHash = hashTextSha256Hex(message);
+  const messageHash = sha256Hex(message);
   const summary = identity.summary;
   const identityPayload = options?.includeIdentity
     ? {
@@ -70,11 +79,14 @@ export async function signMessageWithIdentity(
   }) as Record<string, unknown>;
 }
 
-export async function verifyMessagePayload(params: {
-  payload: Record<string, unknown>;
-  message?: string;
-  publicIdentity: ExternalIdentity;
-}): Promise<{verified: boolean}> {
+export async function verifyMessagePayload(
+  params: {
+    payload: Record<string, unknown>;
+    message?: string;
+    publicIdentity: ExternalIdentity;
+  },
+  verifySignature: VerifySignature,
+): Promise<{verified: boolean}> {
   const payload = params.payload;
   let message = '';
   let messageHash = '';
@@ -96,13 +108,13 @@ export async function verifyMessagePayload(params: {
   if (!message || !messageHash || !signature) {
     throw new Error('Payload missing required fields');
   }
-  if (hashTextSha256Hex(message) !== messageHash) {
+  if (sha256Hex(message) !== messageHash) {
     throw new Error('Message hash mismatch');
   }
   if (!params.publicIdentity.signingKey) {
     throw new Error('public identity missing signing key');
   }
-  const verified = await Identity.VerifySignature(
+  const verified = await verifySignature(
     params.publicIdentity,
     message,
     signature,
@@ -116,7 +128,7 @@ export function resolveFileSignSalt(includeSalt?: boolean): string {
 }
 
 export async function signFileBytesWithIdentity(params: {
-  identity: Identity;
+  identity: SigningIdentity;
   fileBytes: Uint8Array;
   fileName: string;
   contextMessage?: string;

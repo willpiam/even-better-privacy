@@ -421,7 +421,7 @@ export async function getMergedHierarchyTree(
   server?: string,
 ): Promise<ReturnType<typeof buildHierarchyTreeFromCertificates>> {
   const localStored = await listCertificates();
-  const localDecoded = decodeCertsFromStored(localStored);
+  const localDecoded = decodeCertsFromStored(localStored, decodeHierarchyCertificate);
   let serverDecoded: SignedHierarchyCertificate[] = [];
   try {
     serverDecoded = await fetchServerHierarchyCerts(

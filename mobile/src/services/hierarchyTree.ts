@@ -1,9 +1,8 @@
 import {
-  decodeHierarchyCertificate,
   isHierarchyCertificateExpired,
   type SignedHierarchyCertificate,
-} from '../ebpCore';
-import {stringToHex} from '../ebpCore';
+} from '../../../core/HierarchyCertificateData.ts';
+import {stringToHex} from '../../../core/Hex.ts';
 
 export type HierarchyTree = {
   fingerprint: string;
@@ -87,6 +86,7 @@ export function buildHierarchyTreeFromCertificates(
 
 export function decodeCertsFromStored(
   items: Array<{certificate: string}>,
+  decodeHierarchyCertificate: (encoded: string) => SignedHierarchyCertificate | null,
 ): SignedHierarchyCertificate[] {
   const out: SignedHierarchyCertificate[] = [];
   for (const item of items) {

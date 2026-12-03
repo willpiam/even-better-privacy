@@ -1,4 +1,4 @@
-import { assertEquals, assert, assertThrows } from "jsr:@std/assert";
+import { assert, assertEquals, assertRejects } from "jsr:@std/assert";
 import { Identity } from "../core/Identity.ts";
 import { buildFileSignMessage } from "../core/CryptoUtils.ts";
 import {
@@ -9,31 +9,31 @@ import {
   signFileBytesWithIdentity,
 } from "../mobile/src/services/signVerifyLogic.ts";
 
-Deno.test("mobile signVerify parity: includeSalt false → empty salt; verify works", () => {
+Deno.test("mobile signVerify parity: includeSalt false → empty salt; verify works", async () => {
   const identity = new Identity("dilithium", "kyber");
   const message = "parity salt-off message";
 
-  const unsalted = signMessageWithIdentity(identity, message, {
+  const unsalted = await signMessageWithIdentity(identity, message, {
     includeSalt: false,
     includeIdentity: true,
   });
   assertEquals(unsalted.salt, "");
   assertEquals(
-    verifyMessagePayload({
+    (await verifyMessagePayload({
       payload: unsalted,
       publicIdentity: identity.summary,
-    }).verified,
+    }, Identity.VerifySignature)).verified,
     true,
   );
 
-  const salted = signMessageWithIdentity(identity, message, {
+  const salted = await signMessageWithIdentity(identity, message, {
     includeSalt: true,
     includeIdentity: true,
   });
   assert(typeof salted.salt === "string" && salted.salt.length > 0);
   assert(salted.signature !== unsalted.signature);
 
-  const saltedAgain = signMessageWithIdentity(identity, message, {
+  const saltedAgain = await signMessageWithIdentity(identity, message, {
     includeSalt: true,
     includeIdentity: true,
   });
@@ -41,24 +41,24 @@ Deno.test("mobile signVerify parity: includeSalt false → empty salt; verify wo
   assert(salted.salt !== saltedAgain.salt);
 });
 
-Deno.test("mobile signVerify parity: resolveSignSalt explicit + empty message", () => {
+Deno.test("mobile signVerify parity: resolveSignSalt explicit + empty message", async () => {
   assertEquals(resolveSignSalt({ includeSalt: false }), "");
   assertEquals(resolveSignSalt({ salt: "fixedsalt" }), "fixedsalt");
   assertEquals(resolveFileSignSalt(false), "");
   assert(resolveFileSignSalt(true).length > 0);
-  assertThrows(
+  await assertRejects(
     () => signMessageWithIdentity(new Identity("dilithium", "kyber"), ""),
     Error,
     "Message is required",
   );
 });
 
-Deno.test("mobile signVerify parity: file salt off", () => {
+Deno.test("mobile signVerify parity: file salt off", async () => {
   const identity = new Identity("dilithium", "kyber");
   const fileBytes = new TextEncoder().encode("file-bytes-for-parity");
   const context = "ctx";
 
-  const result = signFileBytesWithIdentity({
+  const result = await signFileBytesWithIdentity({
     identity,
     fileBytes,
     fileName: "parity.bin",
@@ -88,11 +88,11 @@ Deno.test("mobile signVerify parity: file salt off", () => {
 
 Deno.test(
   "mobile signVerify parity: public keys verify (detached, includeIdentity false)",
-  () => {
+  async () => {
     const identity = new Identity("dilithium", "kyber");
     const message = "Detached verification check";
 
-    const payload = signMessageWithIdentity(identity, message, {
+    const payload = await signMessageWithIdentity(identity, message, {
       detached: true,
       includeIdentity: false,
       includeSalt: false,
@@ -102,26 +102,26 @@ Deno.test(
     assertEquals(payload.identity, undefined);
     assertEquals(payload.salt, "");
 
-    const ok = verifyMessagePayload({
+    const ok = await verifyMessagePayload({
       payload,
       message,
       publicIdentity: identity.summary,
-    });
+    }, Identity.VerifySignature);
     assertEquals(ok.verified, true);
 
     const tampered = {
       ...payload,
       signature: String(payload.signature).slice(0, -2) + "00",
     };
-    const bad = verifyMessagePayload({
+    const bad = await verifyMessagePayload({
       payload: tampered,
       message,
       publicIdentity: identity.summary,
-    });
+    }, Identity.VerifySignature);
     assertEquals(bad.verified, false);
 
-    assertThrows(
-      () => {
+    await assertRejects(
+      () =>
         verifyMessagePayload({
           payload,
           message,
@@ -129,8 +129,7 @@ Deno.test(
             ...identity.summary,
             signingKey: "",
           },
-        });
-      },
+        }, Identity.VerifySignature),
       Error,
       "signing key",
     );

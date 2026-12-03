@@ -12,10 +12,11 @@ import {
   decryptMessageWithIdentity,
   encryptMessageWithIdentity,
 } from "../mobile/src/services/encryptDecryptLogic.ts";
+import { signMessageWithIdentity } from "../mobile/src/services/signVerifyLogic.ts";
 import {
-  signMessageWithIdentity,
-  verifyMessagePayload,
-} from "../mobile/src/services/signVerifyLogic.ts";
+  asMessageDecryptor,
+  verifyMobileMessage,
+} from "./helpers/mobileCrypto.ts";
 
 // core/ builds payloads with Identity and Payloads.ts. Mobile checks and
 // produces payloads through the helpers the app screens call. Both run in
@@ -61,18 +62,6 @@ function coreDetached(identity: Identity, salt: string): JsonRecord {
   }));
 }
 
-function mobileVerify(
-  payload: JsonRecord,
-  sender: ExternalIdentity,
-  message?: string,
-): boolean {
-  return verifyMessagePayload({
-    payload,
-    publicIdentity: sender,
-    ...(message === undefined ? {} : { message }),
-  }).verified;
-}
-
 function coreVerifies(
   sender: ExternalIdentity,
   payload: JsonRecord,
@@ -89,7 +78,7 @@ function coreVerifies(
   );
 }
 
-Deno.test("core and mobile accept each other's payloads", () => {
+Deno.test("core and mobile accept each other's payloads", async () => {
   const alice = new Identity("dilithium", "kyber");
   const bob = new Identity("dilithium", "kyber");
   const carol = new Identity("sphincs", "kyber");
@@ -100,11 +89,11 @@ Deno.test("core and mobile accept each other's payloads", () => {
   const attached = coreSignedMessage(alice, SALT);
   assertEquals(attached.type, "ebp-signed-message");
   assert(
-    mobileVerify(attached, alicePublic),
+    await verifyMobileMessage(attached, alicePublic),
     "mobile rejected a salted core signature",
   );
   assertEquals(
-    mobileVerify({
+    await verifyMobileMessage({
       ...attached,
       signature: tamperSignature(String(attached.signature)),
     }, alicePublic),
@@ -115,24 +104,24 @@ Deno.test("core and mobile accept each other's payloads", () => {
   const unsalted = coreSignedMessage(alice, "");
   assertEquals(unsalted.salt, "");
   assert(
-    mobileVerify(unsalted, alicePublic),
+    await verifyMobileMessage(unsalted, alicePublic),
     "mobile rejected an unsalted core signature",
   );
 
   const detached = coreDetached(alice, SALT);
   assertEquals(detached.type, "ebp-signature");
   assert(
-    mobileVerify(detached, alicePublic, MESSAGE),
+    await verifyMobileMessage(detached, alicePublic, MESSAGE),
     "mobile rejected a detached core signature",
   );
 
   const sphincs = coreSignedMessage(carol, "");
   assert(
-    mobileVerify(sphincs, carolPublic),
+    await verifyMobileMessage(sphincs, carolPublic),
     "mobile rejected a core SPHINCS+ signature",
   );
 
-  const mobileAttached = signMessageWithIdentity(alice, MESSAGE, {
+  const mobileAttached = await signMessageWithIdentity(alice, MESSAGE, {
     includeIdentity: true,
     salt: SALT,
   });
@@ -149,13 +138,13 @@ Deno.test("core and mobile accept each other's payloads", () => {
     false,
   );
 
-  const mobileUnsalted = signMessageWithIdentity(alice, MESSAGE, {
+  const mobileUnsalted = await signMessageWithIdentity(alice, MESSAGE, {
     includeSalt: false,
   });
   assertEquals(mobileUnsalted.salt, "");
   coreVerifies(alicePublic, mobileUnsalted);
 
-  const mobileDetached = signMessageWithIdentity(alice, MESSAGE, {
+  const mobileDetached = await signMessageWithIdentity(alice, MESSAGE, {
     detached: true,
     includeIdentity: true,
     salt: SALT,
@@ -163,7 +152,7 @@ Deno.test("core and mobile accept each other's payloads", () => {
   assertEquals(mobileDetached.type, "ebp-signature");
   coreVerifies(alicePublic, mobileDetached);
 
-  const mobileSphincs = signMessageWithIdentity(carol, MESSAGE, {
+  const mobileSphincs = await signMessageWithIdentity(carol, MESSAGE, {
     includeSalt: false,
   });
   coreVerifies(carolPublic, mobileSphincs);
@@ -172,17 +161,17 @@ Deno.test("core and mobile accept each other's payloads", () => {
     recipientFingerprint: bob.toFingerprint(),
     ciphertext: Identity.EncryptFor(bobPublic, MESSAGE),
   }));
-  const mobileDecryptUnsigned = decryptMessageWithIdentity({
-    identity: bob,
+  const mobileDecryptUnsigned = await decryptMessageWithIdentity({
+    identity: asMessageDecryptor(bob),
     payload: coreUnsigned,
   });
   assertEquals(mobileDecryptUnsigned.message, MESSAGE);
   assertEquals(mobileDecryptUnsigned.verifyStatus, "unsigned");
 
-  const mobileUnsigned = encryptMessageWithIdentity({
+  const mobileUnsigned = await encryptMessageWithIdentity({
     message: MESSAGE,
     recipient: bobPublic,
-  });
+  }, Identity.EncryptFor);
   assertEquals(mobileUnsigned.type, "ebp-encrypted-message");
   assertEquals(
     bob.encryptionKey.decrypt(String(mobileUnsigned.ciphertext)),
@@ -194,20 +183,20 @@ Deno.test("core and mobile accept each other's payloads", () => {
     senderFingerprint: alice.toFingerprint(),
     ciphertext: alice.signAndEncryptFor(MESSAGE, bobPublic),
   }));
-  const mobileDecryptSigned = decryptMessageWithIdentity({
-    identity: bob,
+  const mobileDecryptSigned = await decryptMessageWithIdentity({
+    identity: asMessageDecryptor(bob),
     payload: coreSigned,
     sender: alicePublic,
   });
   assertEquals(mobileDecryptSigned.message, MESSAGE);
   assertEquals(mobileDecryptSigned.verified, true);
 
-  const mobileSigned = encryptMessageWithIdentity({
+  const mobileSigned = await encryptMessageWithIdentity({
     message: MESSAGE,
     recipient: bobPublic,
     identity: alice,
     sign: true,
-  });
+  }, Identity.EncryptFor);
   assertEquals(mobileSigned.type, "ebp-encrypted-signed-message");
   const coreDecryptSigned = bob.decryptAndVerify(
     String(mobileSigned.ciphertext),

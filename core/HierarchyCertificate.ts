@@ -5,28 +5,21 @@ import { buildPurposeHashEnvelope } from "./MessageHash.ts";
 import { stringToHex, hexToString, toHex } from "./Hex.ts";
 import { canonicalJsonStringify } from "./CanonicalJson.ts";
 import { FILE_FORMAT_VERSIONS } from "./version.ts";
+import type {
+  HierarchyCertificateData,
+  SignedHierarchyCertificate,
+} from "./HierarchyCertificateData.ts";
+
+export {
+  type HierarchyCertificateData,
+  isHierarchyCertificateExpired,
+  type SignedHierarchyCertificate,
+} from "./HierarchyCertificateData.ts";
 
 const textEncoder = new TextEncoder();
 
 export const MAX_CONTEXT_LENGTH = 256;
 export const HIERARCHY_CERTIFICATE_PREFIX = "HierarchyCertificate";
-
-export interface HierarchyCertificateData {
-  version: number;
-  masterFingerprint: string;
-  childFingerprint: string;
-  timestamp: number;
-  expiry: number;
-  context: string;
-  salt: string;
-  masterSignature: string | null;
-  childSignature: string | null;
-}
-
-export interface SignedHierarchyCertificate extends HierarchyCertificateData {
-  masterSignature: string;
-  childSignature: string;
-}
 
 export type HierarchySignerIdentity = {
   fingerprint: string;
@@ -172,13 +165,6 @@ export function decodeAndVerifyHierarchyCertificate(
   const result = verifyHierarchyCertificate(cert, masterIdentity, childIdentity);
   if (!result.ok) return result;
   return { ok: true, certificate: cert };
-}
-
-export function isHierarchyCertificateExpired(
-  cert: Pick<HierarchyCertificateData, "expiry">,
-  now: number = Date.now(),
-): boolean {
-  return cert.expiry !== 0 && cert.expiry <= now;
 }
 
 export function validateHierarchy(

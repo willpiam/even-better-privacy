@@ -76,3 +76,60 @@ test('QR import rejects a supplied fingerprint that differs from the keys', asyn
   ).rejects.toThrow(/fingerprint mismatch/);
   expect(mockFiles.size).toBe(0);
 });
+
+test('recipient lookup skips revoked contacts and claims even when the address is cached', async () => {
+  mockFiles.clear();
+  jest.clearAllMocks();
+  const {summary} = new Identity('dilithium', 'kyber');
+  const details = {
+    email: [email, 'proof'],
+    'opaque::email': [sha256Hex(email), 'proof'],
+  };
+  const contact = {...summary, localEmail: email, details};
+  mockFiles.set('/contacts/revoked-identity.json', JSON.stringify({
+    ...contact,
+    revoked: true,
+  }));
+  mockFiles.set('/contacts/revoked-email.json', JSON.stringify({
+    ...contact,
+    revokedDetails: ['email'],
+    details: {email: details.email},
+  }));
+  mockFiles.set('/contacts/revoked-opaque-email.json', JSON.stringify({
+    ...contact,
+    revokedDetails: ['opaque::email'],
+    details: {'opaque::email': details['opaque::email']},
+    resolvedOpaqueDetails: {'opaque::email': email},
+  }));
+
+  expect(await findContactsByEmail(email)).toEqual([]);
+  expect(writeFileAtomic).not.toHaveBeenCalled();
+
+  mockFiles.set('/contacts/active-email.json', JSON.stringify({
+    ...contact,
+    revokedDetails: ['opaque::email'],
+  }));
+  expect((await findContactsByEmail(email)).map(item => item.name)).toEqual(['active-email']);
+});
+
+test('recipient lookup does not reuse a locally revoked key returned by the server', async () => {
+  mockFiles.clear();
+  const {summary} = new Identity('dilithium', 'kyber');
+  mockFiles.set('/contacts/revoked.json', JSON.stringify({...summary, revoked: true}));
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      identities: [{
+        ...summary,
+        details: {email: [email, 'proof']},
+        detailsMeta: {email: {verified: true, verifiedAt: 1}},
+      }],
+    }),
+  } as Response);
+  try {
+    expect(await resolveVerifiedRecipient(email)).toEqual({status: 'none'});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    fetch.mockRestore();
+  }
+});

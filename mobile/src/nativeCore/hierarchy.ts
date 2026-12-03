@@ -1,25 +1,18 @@
 import {randomBytes} from '@noble/hashes/utils';
 import {stringToHex, toHex} from '../../../core/Hex';
+import type {
+  HierarchyCertificateData,
+  SignedHierarchyCertificate,
+} from '../../../core/HierarchyCertificateData.ts';
 import {callNativeSync} from './bridge';
 
+export {
+  type HierarchyCertificateData,
+  isHierarchyCertificateExpired,
+  type SignedHierarchyCertificate,
+} from '../../../core/HierarchyCertificateData.ts';
+
 export const MAX_HIERARCHY_CONTEXT_LENGTH = 256;
-
-export interface HierarchyCertificateData {
-  version: number;
-  masterFingerprint: string;
-  childFingerprint: string;
-  timestamp: number;
-  expiry: number;
-  context: string;
-  salt: string;
-  masterSignature: string | null;
-  childSignature: string | null;
-}
-
-export interface SignedHierarchyCertificate extends HierarchyCertificateData {
-  masterSignature: string;
-  childSignature: string;
-}
 
 export type HierarchyValidationResult = {ok: true} | {ok: false; error: string};
 
@@ -87,11 +80,4 @@ export function validateHierarchyCertificateDraft(
   } catch {
     return {ok: false, error: 'invalid hierarchy certificate'};
   }
-}
-
-export function isHierarchyCertificateExpired(
-  cert: Pick<HierarchyCertificateData, 'expiry'>,
-  now: number = Date.now(),
-): boolean {
-  return cert.expiry !== 0 && cert.expiry <= now;
 }

@@ -63,11 +63,14 @@ export async function verifyMessage(params: {
     params.publicIdentity ??
     embedded ??
     (await loadContact(params.sender ?? fingerprint.slice(0, 16)));
-  return verifyMessagePayload({
-    payload,
-    message: params.message,
-    publicIdentity: senderIdentity,
-  });
+  return verifyMessagePayload(
+    {
+      payload,
+      message: params.message,
+      publicIdentity: senderIdentity,
+    },
+    Identity.VerifySignature,
+  );
 }
 
 export async function signFile(params: {

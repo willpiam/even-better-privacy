@@ -5,10 +5,11 @@ import {
   decryptMessageWithIdentity,
   encryptMessageWithIdentity,
 } from "../../mobile/src/services/encryptDecryptLogic.ts";
+import { signMessageWithIdentity } from "../../mobile/src/services/signVerifyLogic.ts";
 import {
-  signMessageWithIdentity,
-  verifyMessagePayload,
-} from "../../mobile/src/services/signVerifyLogic.ts";
+  asMessageDecryptor,
+  verifyMobileMessage,
+} from "../../test/helpers/mobileCrypto.ts";
 
 // The CLI runs as its own process. Mobile sign, verify, encrypt, and decrypt
 // go through the helpers the app screens call. Identities are created by the
@@ -174,18 +175,6 @@ async function exportAndImport(
   return exported;
 }
 
-function mobileVerify(
-  payload: JsonRecord,
-  sender: ExternalIdentity,
-  message?: string,
-): boolean {
-  return verifyMessagePayload({
-    payload,
-    publicIdentity: sender,
-    ...(message === undefined ? {} : { message }),
-  }).verified;
-}
-
 Deno.test("CLI and mobile accept each other's payloads", async () => {
   const home = await Deno.makeTempDir({ prefix: "ebp-cli-mobile-" });
   try {
@@ -220,11 +209,11 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
     );
     assertEquals(cliAttached.type, "ebp-signed-message");
     assert(
-      mobileVerify(cliAttached, alicePublic),
+      await verifyMobileMessage(cliAttached, alicePublic),
       "mobile rejected a salted CLI signature",
     );
     assertEquals(
-      mobileVerify({
+      await verifyMobileMessage({
         ...cliAttached,
         signature: tamperSignature(String(cliAttached.signature)),
       }, alicePublic),
@@ -245,7 +234,7 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
       "cli sign --no-salt",
     );
     assert(
-      mobileVerify(cliUnsalted, alicePublic),
+      await verifyMobileMessage(cliUnsalted, alicePublic),
       "mobile rejected an unsalted CLI signature",
     );
 
@@ -262,7 +251,7 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
       "cli sign --detached",
     );
     assert(
-      mobileVerify(cliDetached, alicePublic, MESSAGE),
+      await verifyMobileMessage(cliDetached, alicePublic, MESSAGE),
       "mobile rejected a detached CLI signature",
     );
 
@@ -279,11 +268,11 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
       "cli sphincs sign",
     );
     assert(
-      mobileVerify(cliSphincs, carolPublic),
+      await verifyMobileMessage(cliSphincs, carolPublic),
       "mobile rejected a CLI SPHINCS+ signature",
     );
 
-    const mobileAttached = signMessageWithIdentity(alice, MESSAGE, {
+    const mobileAttached = await signMessageWithIdentity(alice, MESSAGE, {
       includeIdentity: true,
     });
     assertEquals(mobileAttached.type, "ebp-signed-message");
@@ -299,7 +288,7 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
     assertCliOk(cliVerifyAttached, "cli verify mobile attached");
     assertEquals(cliVerifyAttached.stdout.trim(), MESSAGE);
 
-    const mobileUnsalted = signMessageWithIdentity(alice, MESSAGE, {
+    const mobileUnsalted = await signMessageWithIdentity(alice, MESSAGE, {
       includeSalt: false,
     });
     assertEquals(mobileUnsalted.salt, "");
@@ -310,7 +299,7 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
       "cli verify mobile unsalted",
     );
 
-    const mobileDetached = signMessageWithIdentity(alice, MESSAGE, {
+    const mobileDetached = await signMessageWithIdentity(alice, MESSAGE, {
       detached: true,
       includeIdentity: true,
     });
@@ -328,7 +317,7 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
     assertCliOk(cliVerifyDetached, "cli verify mobile detached");
     assertEquals(cliVerifyDetached.stdout.trim(), MESSAGE);
 
-    const mobileSphincs = signMessageWithIdentity(carol, MESSAGE, {
+    const mobileSphincs = await signMessageWithIdentity(carol, MESSAGE, {
       includeSalt: false,
     });
     const mobileSphincsPath = `${home}/mobile-sphincs.json`;
@@ -349,17 +338,17 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
       ]),
       "cli encrypt",
     );
-    const mobileDecryptUnsigned = decryptMessageWithIdentity({
-      identity: bob,
+    const mobileDecryptUnsigned = await decryptMessageWithIdentity({
+      identity: asMessageDecryptor(bob),
       payload: cliEncrypted,
     });
     assertEquals(mobileDecryptUnsigned.message, MESSAGE);
     assertEquals(mobileDecryptUnsigned.verifyStatus, "unsigned");
 
-    const mobileEncrypted = encryptMessageWithIdentity({
+    const mobileEncrypted = await encryptMessageWithIdentity({
       message: MESSAGE,
       recipient: alicePublic,
-    });
+    }, Identity.EncryptFor);
     assertEquals(mobileEncrypted.type, "ebp-encrypted-message");
     const mobileEncryptedPath = `${home}/mobile-encrypted.json`;
     await Deno.writeTextFile(
@@ -395,20 +384,20 @@ Deno.test("CLI and mobile accept each other's payloads", async () => {
       ]),
       "cli encrypt --sign",
     );
-    const mobileDecryptSigned = decryptMessageWithIdentity({
-      identity: bob,
+    const mobileDecryptSigned = await decryptMessageWithIdentity({
+      identity: asMessageDecryptor(bob),
       payload: cliSignedEncrypt,
       sender: alicePublic,
     });
     assertEquals(mobileDecryptSigned.message, MESSAGE);
     assertEquals(mobileDecryptSigned.verified, true);
 
-    const mobileSignedEncrypt = encryptMessageWithIdentity({
+    const mobileSignedEncrypt = await encryptMessageWithIdentity({
       message: MESSAGE,
       recipient: alicePublic,
       identity: bob,
       sign: true,
-    });
+    }, Identity.EncryptFor);
     assertEquals(mobileSignedEncrypt.type, "ebp-encrypted-signed-message");
     const mobileSignedPath = `${home}/mobile-signed-encrypt.json`;
     await Deno.writeTextFile(

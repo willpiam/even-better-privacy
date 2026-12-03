@@ -62,11 +62,11 @@ function websiteVerifyFile(
 
 Deno.test("mobile signatures verify in the website verifier", async (t) => {
   for (const signing of ["dilithium", "sphincs"] as const) {
-    await t.step(`${signing}: attached, unsalted, and detached`, () => {
+    await t.step(`${signing}: attached, unsalted, and detached`, async () => {
       const identity = new Identity(signing, "kyber");
       const publicIdentity = identity.summary as unknown as JsonRecord;
 
-      const attached = signMessageWithIdentity(identity, MESSAGE, {
+      const attached = await signMessageWithIdentity(identity, MESSAGE, {
         includeIdentity: true,
       });
       assertEquals(attached.type, "ebp-signed-message");
@@ -85,7 +85,7 @@ Deno.test("mobile signatures verify in the website verifier", async (t) => {
         `website rejected a salted mobile ${signing} message when recomputing the hash`,
       );
 
-      const unsalted = signMessageWithIdentity(identity, MESSAGE, {
+      const unsalted = await signMessageWithIdentity(identity, MESSAGE, {
         includeSalt: false,
         includeIdentity: false,
       });
@@ -95,7 +95,7 @@ Deno.test("mobile signatures verify in the website verifier", async (t) => {
         `website rejected an unsalted mobile ${signing} signature`,
       );
 
-      const detached = signMessageWithIdentity(identity, MESSAGE, {
+      const detached = await signMessageWithIdentity(identity, MESSAGE, {
         detached: true,
         includeIdentity: true,
       });
@@ -117,10 +117,10 @@ Deno.test("mobile signatures verify in the website verifier", async (t) => {
   }
 });
 
-Deno.test("mobile signed file verifies in the website verifier", () => {
+Deno.test("mobile signed file verifies in the website verifier", async () => {
   const identity = new Identity("dilithium", "kyber");
   const publicIdentity = identity.summary as unknown as JsonRecord;
-  const signed = signFileBytesWithIdentity({
+  const signed = await signFileBytesWithIdentity({
     identity,
     fileBytes: FILE_BYTES,
     fileName: "notes.txt",
@@ -137,7 +137,7 @@ Deno.test("mobile signed file verifies in the website verifier", () => {
     "website rejected a mobile ebp-signed-file payload",
   );
 
-  const unsalted = signFileBytesWithIdentity({
+  const unsalted = await signFileBytesWithIdentity({
     identity,
     fileBytes: FILE_BYTES,
     fileName: "notes.txt",

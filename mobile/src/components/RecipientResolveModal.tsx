@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {FlatList, Modal, StyleSheet, Text, View} from 'react-native';
 import {listContacts, type StoredContact} from '../services/contacts';
+import {canEncryptMailToContact} from '../services/contactsLogic';
 import {hasVerifiedEmail, opaqueEmailSearchHash} from '../../../common/EmailDetails';
 import {
   contactMatchesSearch,
@@ -52,11 +53,13 @@ export default function RecipientResolveModal({
     const preferredNames = new Set(
       (preferredContacts ?? []).map(c => c.name),
     );
-    let pool = contacts;
+    let pool = contacts.filter(({contact}) =>
+      canEncryptMailToContact(contact, email),
+    );
     if (!q && preferredNames.size > 0) {
       pool = [
-        ...contacts.filter(c => preferredNames.has(c.name)),
-        ...contacts.filter(c => !preferredNames.has(c.name)),
+        ...pool.filter(c => preferredNames.has(c.name)),
+        ...pool.filter(c => !preferredNames.has(c.name)),
       ];
     }
     if (!q) {
@@ -64,7 +67,7 @@ export default function RecipientResolveModal({
     }
     const opaqueHash = opaqueEmailSearchHash(query);
     return pool.filter(item => contactMatchesSearch(storedContactToLike(item), q, opaqueHash));
-  }, [contacts, preferredContacts, query]);
+  }, [contacts, email, preferredContacts, query]);
 
   return (
     <Modal visible={visible} transparent animationType="fade">

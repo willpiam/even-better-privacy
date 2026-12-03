@@ -1,11 +1,12 @@
 import {normalizeServerUrl} from "../../../common/ServerPolicy.ts";
 import { validateContact, validOpaqueResolutions } from "../../../common/Contacts.ts";
+import {isEmailDetailPath} from '../../../common/EmailDetails.ts';
 /**
  * Pure contact helpers (Deno/Jest-testable; no RNFS / network).
  */
-import type {ExternalIdentity} from '../ebpCore';
-import {isEncryptionKeyType} from '../ebpCore';
-import {sha256Hex} from '../ebpCore';
+import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
+import {isEncryptionKeyType} from '../../../core/KemProfiles.ts';
+import {sha256Hex} from '../../../core/MessageHash.ts';
 
 export function getDetailValue(
   details: Record<string, [string, string]> | undefined,
@@ -161,9 +162,18 @@ export function contactMatchesEmail(
   trimmedEmail: string,
   normalizedEmail: string,
 ): boolean {
-  const detailEmail = getDetailValue(contact.details, 'email');
+  const revokedDetails = contact.revokedDetails ?? [];
+  if (contact.revoked || !Array.isArray(revokedDetails)) {
+    return false;
+  }
+  const detailEmail = revokedDetails.includes('email')
+    ? null
+    : getDetailValue(contact.details, 'email');
   if (detailEmail && emailsEqualIgnoreCase(detailEmail, normalizedEmail)) {
     return true;
+  }
+  if (revokedDetails.includes('opaque::email')) {
+    return false;
   }
   const resolved = validOpaqueResolutions(contact)['opaque::email'];
   if (resolved && emailsEqualIgnoreCase(resolved, normalizedEmail)) {
@@ -174,6 +184,21 @@ export function contactMatchesEmail(
     return true;
   }
   return false;
+}
+
+export function canEncryptMailToContact(
+  contact: ExternalIdentity,
+  email: string,
+): boolean {
+  const revokedDetails = contact.revokedDetails ?? [];
+  if (contact.revoked || !Array.isArray(revokedDetails)) {
+    return false;
+  }
+  if (!revokedDetails.some(isEmailDetailPath)) {
+    return true;
+  }
+  const trimmed = email.trim();
+  return contactMatchesEmail(contact, trimmed, trimmed.toLowerCase());
 }
 
 export function apiUrl(server: string, path: string): string {

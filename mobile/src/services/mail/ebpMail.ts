@@ -3,6 +3,7 @@ import type {MailCryptoRequest, MailCryptoResult} from './mailCryptoTypes';
 import {parseEbpPayloadInput, type ExternalIdentity} from '../../ebpCore';
 import {decryptMessage} from '../encryptDecrypt';
 import {listContacts, loadContact} from '../contacts';
+import {canEncryptMailToContact} from '../contactsLogic';
 import {loadIdentityForUse} from '../storage';
 import {getMailIncludePublicKeys, getServerUrl} from '../settings';
 import {resolveSelectedAccount} from './accountStore';
@@ -83,9 +84,15 @@ export async function sendEbpMail(
     throw new Error('At least one EBP recipient is required');
   }
 
-  const loaded = [];
+  const loaded: ExternalIdentity[] = [];
   for (const row of recipientRows) {
-    loaded.push(await loadContact(row.contact));
+    const contact = await loadContact(row.contact);
+    if (!canEncryptMailToContact(contact, row.email)) {
+      throw new Error(
+        `Choose an active EBP contact for ${row.email}. The selected identity or email claim was revoked.`,
+      );
+    }
+    loaded.push(contact);
   }
   params.onProgress?.('encrypting');
   const encrypted = params.encrypt

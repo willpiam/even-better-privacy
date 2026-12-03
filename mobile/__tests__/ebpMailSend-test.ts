@@ -19,6 +19,7 @@ import {resolveSelectedAccount} from '../src/services/mail/accountStore';
 import {sendMimeMessage} from '../src/services/mail/smtp';
 import {appendSentCopy} from '../src/services/mail/imap';
 import {loadIdentityForUse} from '../src/services/storage';
+import {loadContact} from '../src/services/contacts';
 const context = {
   account: {
     id: 'original',
@@ -96,3 +97,27 @@ test('SMTP failure never attempts a Sent save', async () => {
   await expect(sendEbpMail(params)).rejects.toThrow('SMTP failed');
   expect(appendSentCopy).not.toHaveBeenCalled();
 });
+
+test.each([
+  {reason: 'a revoked identity', revocation: {revoked: true}},
+  {reason: 'a revoked email claim', revocation: {revokedDetails: ['opaque::email']}},
+])(
+  'encrypted send stops before encryption when the selection has $reason',
+  async ({revocation}) => {
+    (loadContact as jest.Mock)
+      .mockResolvedValueOnce({fingerprint: 'active'})
+      .mockResolvedValueOnce({fingerprint: 'revoked', ...revocation});
+
+    await expect(sendEbpMail({
+      ...params,
+      recipients: [
+        ...params.recipients,
+        {email: 'old@example.com', contact: 'Old contact'},
+      ],
+    })).rejects.toThrow('was revoked');
+
+    expect(params.encrypt).not.toHaveBeenCalled();
+    expect(sendMimeMessage).not.toHaveBeenCalled();
+    expect(appendSentCopy).not.toHaveBeenCalled();
+  },
+);

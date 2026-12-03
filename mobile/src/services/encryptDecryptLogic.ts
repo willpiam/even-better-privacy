@@ -1,19 +1,29 @@
 /**
  * Pure encrypt/decrypt helpers (Deno/Jest-testable; no RNFS / storage).
  */
-import {Identity} from '../ebpCore';
-import type {ExternalIdentity} from '../ebpCore';
+import type {ExternalIdentity} from '../../../core/ExternalIdentity.ts';
 import {
   buildEncryptedMessagePayload,
   buildEncryptedSignedMessagePayload,
-} from '../ebpCore';
+} from '../../../core/Payloads.ts';
+
+type EncryptFor = (
+  recipient: ExternalIdentity,
+  message: string,
+) => string | Promise<string>;
+
+type VerifiedMessage = {
+  message: string;
+  verified: boolean;
+  verifyStatus: 'valid' | 'invalid';
+};
 
 export function normalizeFileUri(uri: string): string {
   return uri.startsWith('file://') ? uri.replace('file://', '') : uri;
 }
 
 export function publicIdentityBlock(
-  identity: Identity,
+  identity: {readonly summary: ExternalIdentity},
 ): Record<string, unknown> {
   const summary = identity.summary;
   return {
@@ -72,12 +82,22 @@ export function isEncryptedSignedFileType(type: unknown): boolean {
   return type === 'ebp-encrypted-signed-file';
 }
 
-export async function encryptMessageWithIdentity(params: {
-  message: string;
-  recipient: ExternalIdentity;
-  identity?: Identity;
-  sign?: boolean;
-}): Promise<Record<string, unknown>> {
+export async function encryptMessageWithIdentity(
+  params: {
+    message: string;
+    recipient: ExternalIdentity;
+    identity?: {
+      readonly summary: ExternalIdentity;
+      toFingerprint(): string;
+      signAndEncryptFor(
+        message: string,
+        recipient: ExternalIdentity,
+      ): string | Promise<string>;
+    };
+    sign?: boolean;
+  },
+  encryptFor: EncryptFor,
+): Promise<Record<string, unknown>> {
   if (!params.message) {
     throw new Error('Message is required');
   }
@@ -99,7 +119,7 @@ export async function encryptMessageWithIdentity(params: {
       senderIdentity: publicIdentityBlock(params.identity),
     }) as Record<string, unknown>;
   }
-  const ciphertext = await Identity.EncryptFor(params.recipient, params.message);
+  const ciphertext = await encryptFor(params.recipient, params.message);
   return buildEncryptedMessagePayload({
     recipientFingerprint: params.recipient.fingerprint,
     ciphertext,
@@ -107,7 +127,13 @@ export async function encryptMessageWithIdentity(params: {
 }
 
 export async function decryptMessageWithIdentity(params: {
-  identity: Identity;
+  identity: {
+    decrypt(ciphertext: string): string | Promise<string>;
+    decryptAndVerify(
+      ciphertext: string,
+      sender: ExternalIdentity,
+    ): VerifiedMessage | Promise<VerifiedMessage>;
+  };
   payload: Record<string, unknown>;
   sender?: ExternalIdentity | null;
 }): Promise<{
