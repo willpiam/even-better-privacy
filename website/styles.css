@@ -218,6 +218,85 @@ h2 {
   line-height: 1.5;
 }
 
+.cli-card {
+  position: relative;
+}
+
+.cli-seal {
+  --seal-fill: #eadfed;
+
+  position: absolute;
+  top: -0.625rem;
+  right: 1.25rem;
+  width: 5.25rem;
+  height: 2.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.0625rem;
+  color: #47284d;
+  font-size: 0.56rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  transform: rotate(-6deg);
+  filter: drop-shadow(0 2px 2px rgba(45, 31, 42, 0.14));
+}
+
+.cli-seal strong {
+  font-size: 1.125rem;
+}
+
+.cli-seal::before,
+.cli-seal::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+}
+
+.cli-seal::before {
+  inset: 0;
+  background: #94749d;
+}
+
+.cli-seal::after {
+  inset: 1px;
+  background: radial-gradient(ellipse closest-side, var(--seal-fill) 84%, #9e81a6 86% 89%, var(--seal-fill) 91%);
+}
+
+@supports (clip-path: shape(from 0 0, line to 100% 0, close)) {
+  .cli-seal {
+    --seal-edge: shape(
+      from 95.1% 41.2%,
+      curve to 95.1% 58.8% with 103% 50%,
+      curve to 88.2% 75% with 99% 70.7%,
+      curve to 75.6% 87.4% with 87.5% 88.2%,
+      curve to 59% 94.1% with 70.3% 99.9%,
+      curve to 41% 94.1% with 50% 104%,
+      curve to 24.4% 87.4% with 29.7% 99.9%,
+      curve to 11.8% 75% with 12.5% 88.2%,
+      curve to 4.9% 58.8% with 1% 70.7%,
+      curve to 4.9% 41.2% with -3% 50%,
+      curve to 11.8% 25% with 1% 29.3%,
+      curve to 24.4% 12.6% with 12.5% 11.8%,
+      curve to 41% 5.9% with 29.7% 0.1%,
+      curve to 59% 5.9% with 50% -4%,
+      curve to 75.6% 12.6% with 70.3% 0.1%,
+      curve to 88.2% 25% with 87.5% 11.8%,
+      curve to 95.1% 41.2% with 99% 29.3%,
+      close
+    );
+  }
+
+  .cli-seal::before,
+  .cli-seal::after {
+    border-radius: 0;
+    clip-path: var(--seal-edge);
+  }
+}
+
 .steps {
   margin: 0;
   padding-left: 1.2rem;
