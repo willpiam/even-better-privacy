@@ -318,6 +318,39 @@ code {
   font-size: 0.87rem;
 }
 
+.install-platforms:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.install-platforms input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+}
+
+.install-platforms input:checked + .button {
+  color: var(--brand-dark);
+  background: #fff3e7;
+  border-color: var(--brand-dark);
+  font-weight: 700;
+}
+
+.install-platforms input:focus-visible + .button {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.install-panel:not([hidden]) + .install-panel {
+  margin-top: 1rem;
+}
+
 .install-command {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -332,7 +365,8 @@ code {
   font-size: 0.9rem;
 }
 
-.install-actions .button {
+.install-actions .button,
+.install-platforms .button {
   padding: 0.45rem 0.75rem;
 }
 

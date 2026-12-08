@@ -23,7 +23,7 @@
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/willpiam/even-better-privacy/master/assets/tiny-logo.png" />
   <link rel="preconnect" href="https://raw.githubusercontent.com" />
   <link rel="stylesheet" href="./styles.css" />
-  <script src="./install-linux.js" defer></script>
+  <script src="./install-desktop.js" defer></script>
 </head>
 <body>
   <header class="hero">
@@ -113,12 +113,34 @@
       <div class="grid two-by-two">
         <article class="card">
           <h3>Desktop Application</h3>
-          <p>Paste this command into a terminal on x86-64 Linux.</p>
-          <pre class="install-command"><code id="linux-install-command">sh -c 'script=$(curl -qfsSL --proto =https --proto-redir =https https://pqpost.com/install-linux.sh) &amp;&amp; exec sh -c "$script"'</code></pre>
-          <div class="install-actions">
-            <button type="button" class="button" id="copy-linux-install" hidden>Copy command</button>
-            <a href="https://github.com/willpiam/even-better-privacy/releases" target="_blank" rel="noreferrer">View releases</a>
-            <span id="linux-install-status" role="status"></span>
+          <div class="install-platforms" id="desktop-install-platforms" role="radiogroup" aria-label="Desktop operating system" hidden>
+            <label>
+              <input type="radio" name="desktop-install-os" value="linux" aria-controls="linux-install" />
+              <span class="button">Linux</span>
+            </label>
+            <label>
+              <input type="radio" name="desktop-install-os" value="windows" aria-controls="windows-install" />
+              <span class="button">Windows</span>
+            </label>
+          </div>
+          <p id="desktop-install-prompt" hidden>Choose the operating system of the computer you’re installing on.</p>
+          <div class="install-panel" id="linux-install">
+            <p>Paste this command into a terminal on x86-64 Linux.</p>
+            <pre class="install-command"><code id="linux-install-command">sh -c 'script=$(curl -qfsSL --proto =https --proto-redir =https https://pqpost.com/install-linux.sh) &amp;&amp; exec sh -c "$script"'</code></pre>
+            <div class="install-actions">
+              <button type="button" class="button" hidden>Copy command</button>
+              <a href="https://github.com/willpiam/even-better-privacy/releases" target="_blank" rel="noreferrer">View releases</a>
+              <span role="status"></span>
+            </div>
+          </div>
+          <div class="install-panel" id="windows-install">
+            <p>Paste this command into PowerShell or Command Prompt on Windows.</p>
+            <pre class="install-command"><code id="windows-install-command">msiexec.exe /i "https://github.com/willpiam/even-better-privacy/releases/latest/download/EBP.msi"</code></pre>
+            <div class="install-actions">
+              <button type="button" class="button" hidden>Copy command</button>
+              <a href="https://github.com/willpiam/even-better-privacy/releases/latest/download/EBP.msi">Download MSI</a>
+              <span role="status"></span>
+            </div>
           </div>
         </article>
         <article class="card">
