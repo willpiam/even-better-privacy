@@ -161,6 +161,33 @@
       </div>
     </section>
 
+    <section class="container panel" id="c-and-python" aria-labelledby="c-and-python-title">
+      <h2 id="c-and-python-title">Use EBP with C and Python</h2>
+      <p class="section-lead">
+        Create identities, sign and verify messages, and encrypt for recipients from your own code.
+        Run these commands from the repository root on Linux.
+      </p>
+      <div class="grid two-by-two">
+        <article class="card">
+          <h3>C</h3>
+          <p>Build the shared library, then include <code>ebp_core.h</code> and link against <code>libebp_core.so</code> in your application.</p>
+          <pre><code>make -C c-core</code></pre>
+          <div class="install-actions">
+            <a href="https://github.com/willpiam/even-better-privacy/blob/master/c-core/include/ebp_core.h">C API header</a>
+            <a href="https://github.com/willpiam/even-better-privacy/blob/master/c-core/COMPATIBILITY.md">Build requirements and compatibility</a>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Python</h3>
+          <p>Install the bindings with Python 3.10 or newer. Use <code>ebp_core.Identity</code> to work with identities and messages.</p>
+          <pre><code>python3 -m pip install .</code></pre>
+          <div class="install-actions">
+            <a href="https://github.com/willpiam/even-better-privacy/blob/master/python/README.md">Python setup and examples</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <section class="container panel cta">
       <h2>Build trust that can adapt.</h2>
       <p>
