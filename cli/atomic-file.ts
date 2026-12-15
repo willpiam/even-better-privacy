@@ -2,6 +2,7 @@
 export async function writePrivateFileAtomic(
   path: string,
   content: string,
+  options: { createNew?: boolean } = {},
 ): Promise<void> {
   const temporary = `${path}.${crypto.randomUUID()}.tmp`;
   try {
@@ -22,7 +23,9 @@ export async function writePrivateFileAtomic(
     } finally {
       file.close();
     }
-    await Deno.rename(temporary, path);
+    // Linking the finished file fails atomically if another writer won the name.
+    if (options.createNew) await Deno.link(temporary, path);
+    else await Deno.rename(temporary, path);
   } finally {
     await Deno.remove(temporary).catch((error) => {
       if (!(error instanceof Deno.errors.NotFound)) throw error;

@@ -1,5 +1,23 @@
-import { assertEquals, assertRejects } from "jsr:@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { writePrivateFileAtomic } from "../atomic-file.ts";
+
+Deno.test("exclusive private file creation never replaces a competing backup", async () => {
+  const dir = await Deno.makeTempDir();
+  const path = `${dir}/recovery.json`;
+  try {
+    await writePrivateFileAtomic(path, "original", { createNew: true });
+    await assertRejects(
+      () => writePrivateFileAtomic(path, "replacement", { createNew: true }),
+      Deno.errors.AlreadyExists,
+    );
+    assertEquals(await Deno.readTextFile(path), "original");
+    assertEquals(Array.from(Deno.readDirSync(dir), (entry) => entry.name), [
+      "recovery.json",
+    ]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
 
 Deno.test("atomic private-file replacement preserves the original on partial write failure", async () => {
   const dir = await Deno.makeTempDir();

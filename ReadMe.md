@@ -63,6 +63,11 @@ to get EBP up and running on your system.
 2. Clone this repository
 3. Run tests to verify everything works: `deno task test:core`
 
+#### Quick Start (CLI + PQPost)
+
+Run `deno task cli signup` to [create a PQPost address and identity](#create-a-pqpost-address-and-identity).
+Have a private place ready to record the 24 recovery words and path.
+
 #### Quick Start (GUI + Public Server)
 
 1. Run `deno task gui`
@@ -413,6 +418,7 @@ Keep a trusted backup when recovering a v2 file. Older AES formats are unsupport
 See the [legacy inventory](docs/legacy-inventory.md)
 for the removed compatibility paths and current formats retained.
 
+- create a PQPost mailbox and publish a new identity (`ebp signup [username]`)
 - create and switch identities (`ebp generate [name]`, `ebp identities`,
   `ebp use <name>`)
 - view identity info and attached details (`ebp info`, `ebp details`)
@@ -428,6 +434,46 @@ for the removed compatibility paths and current formats retained.
 - create deterministic HD identities from an `ebp-hd-v1` mnemonic using BIP39
   English words (`ebp hd generate-mnemonic`, `ebp hd new-identity <name>`,
   `ebp hd discover`)
+
+### Create a PQPost address and identity
+
+```sh
+deno task cli signup
+```
+
+Choose a username or supply it directly, for example
+`deno task cli signup quicksender@pqpost.com`. PQPost currently offers names
+of 9–30 characters. The command checks availability on your configured key
+server, defaulting to [keys.pqpost.com](https://keys.pqpost.com).
+
+1. Choose **plaintext** to make your address searchable by username, or
+   **opaque** to publish its hash. Someone who knows or guesses the exact
+   address can still look it up. The provider can read ordinary email.
+   Review the [privacy policy](https://pqpost.com/privacy) and accept the
+   mailbox terms when prompted.
+2. Set an identity password. If you already have saved mail credentials in
+   this home, use the password that unlocks them. Write down the 24 recovery
+   words and derivation path and keep them private and offline.
+3. Confirm the requested word. EBP saves the encrypted identity, publishes
+   its public keys and registers the signed address. It selects the new
+   identity and saves the full address locally with an encrypted mail
+   password for the desktop app. Add `--show-mail-password` during signup
+   to see the separate IMAP/SMTP password for another mail client.
+
+The local identity name defaults to the username. Use `--name work` to
+choose a different one. Signup never replaces existing keys. If
+signup stops after saving the keys, retry with the same home and server
+using `deno task cli signup quicksender --identity work` (substitute the
+saved name). If the mailbox already exists, use **Restore access** in the
+desktop app with that identity.
+
+For scripts, specify `--opaque` or `--plaintext` and, when required,
+`--accept-terms <version>` after reviewing that version. Supply the identity
+password on standard input, repeating it on a second line for a new
+identity. Outside an interactive terminal, new identities also require
+`--recovery-output <new-file>`. This creates a **plaintext** JSON backup of
+the secret words and path with owner-only permissions on Unix. Move it to
+secure offline storage.
 
 ### EBP-HD deterministic identities
 

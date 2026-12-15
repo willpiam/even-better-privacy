@@ -15,6 +15,7 @@ import {
   cmdUseIdentity,
 } from "./commands/identity.ts";
 import { cmdHd } from "./commands/hd.ts";
+import { cmdSignup } from "./commands/signup.ts";
 import { cmdImportContact, cmdListContacts } from "./commands/contacts.ts";
 import {
   cmdDecrypt,
@@ -55,6 +56,8 @@ const STRING_FLAGS = [
   "page",
   "reason",
   "revocation-output",
+  "recovery-output",
+  "accept-terms",
   "search",
   "strength",
   "mnemonic",
@@ -78,6 +81,8 @@ const BOOLEAN_FLAGS = [
   "revocation-cert",
   "no-salt",
   "opaque",
+  "plaintext",
+  "show-mail-password",
 ];
 const FLAG_ALIASES: Record<string, string> = {
   h: "help",
@@ -119,6 +124,18 @@ USAGE:
   ebp <command> [options] [arguments]
 
 COMMANDS:
+  signup [username]     Create and publish an identity and @pqpost.com mailbox
+    --name <name>       New local identity name (default: username)
+    --identity <name>   Use an existing identity, e.g. to retry signup
+    --signing <type>    dilithium (default) or sphincs
+    --encryption <type> kyber (default) or frodokem
+    --plaintext         Publish the searchable address
+    --opaque            Publish its hash (exact address lookup)
+    --accept-terms <version>  Accept the indicated PQPost Mailbox Terms
+    --recovery-output <file>  Save the secret phrase and path as plaintext in a new private file
+    --show-mail-password      Reveal the generated mail password in the terminal
+    Defaults to https://keys.pqpost.com if no server is configured.
+
   generate [name]       Generate a new identity (default: identity)
     --signing <type>    Signing key type: dilithium (default) or sphincs
     --encryption <type> Encryption key type: kyber (default), frodokem, or hqc (experimental)
@@ -224,6 +241,9 @@ COMMON OPTIONS:
   --version, -v         Show version
 
 EXAMPLES:
+  # Choose a username, review address privacy, and back up your recovery words
+  ebp signup
+
   # Generate a new identity
   ebp generate
   # Generate another identity named "work"
@@ -284,7 +304,7 @@ async function main(): Promise<void> {
   }
 
   const args = parseArgs(Deno.args, {
-    string: STRING_FLAGS,
+    string: [...STRING_FLAGS, "_"], // Preserve leading zeros in usernames.
     boolean: BOOLEAN_FLAGS,
     alias: FLAG_ALIASES,
   });
@@ -330,6 +350,9 @@ async function main(): Promise<void> {
   await setExperimentalHqcEnabled(ctx.experimentalHqc === true);
 
   switch (command) {
+    case "signup":
+      await cmdSignup(args, ctx);
+      break;
     case "generate":
       await cmdGenerate(args, ctx);
       break;

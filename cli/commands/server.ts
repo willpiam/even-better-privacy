@@ -4,7 +4,7 @@ import { mergeContactRefresh } from "../../common/Contacts.ts";
 import { readJsonOptional, withFileLock } from "../json-store.ts";
 import { writePrivateFileAtomic } from "../atomic-file.ts";
 import { parseArgs } from "@std/cli/parse-args";
-import { ExternalIdentity } from "../../core/Identity.ts";
+import type { ExternalIdentity, Identity } from "../../core/Identity.ts";
 import { validateContact, validateContactName } from "./contacts.ts";
 import {
   apiUrl,
@@ -28,48 +28,40 @@ export async function cmdPublishIdentity(
     ctx,
     args["password"] as string | undefined,
   );
-  const summary = identity.summary;
-
   try {
-    const res = await fetch(
-      apiUrl(server, `/api/v1/identity/${summary.fingerprint}`),
-    );
-    if (res.ok) {
-      const remote = await res.json();
-      if (
-        remote.signingKey !== summary.signingKey ||
-        remote.encryptionKey !== summary.encryptionKey ||
-        remote.signingKeyType !== summary.signingKeyType ||
-        remote.encryptionKeyType !== summary.encryptionKeyType
-      ) {
-        console.error(
-          "Server identity keys differ from local identity; refusing to publish.",
-        );
-        Deno.exit(1);
-      }
-      console.log(`✓ Identity published to ${server}`);
-      console.log(`  Fingerprint: ${summary.fingerprint}`);
-      return;
-    } else {
-      // Server returns 400 "unknown subject" (formerly 404) when the
-      // fingerprint is not registered yet — treat that as "not published".
-      const body = await res.json().catch(() => ({}));
-      const unknown =
-        res.status === 404 ||
-        (res.status === 400 && body?.error === "unknown subject");
-      if (!unknown) {
-        const reason = body?.error ?? `HTTP ${res.status}`;
-        console.error(`✗ Failed to query server identity: ${terminalText(reason)}`);
-        Deno.exit(1);
-      }
-    }
-  } catch (e) {
-    console.error(
-      `✗ Failed to query server identity: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    await publishIdentity(identity, server);
+  } catch (error) {
+    console.error(`✗ ${terminalText(error instanceof Error ? error.message : error)}`);
     Deno.exit(1);
+  }
+  console.log(`✓ Identity published to ${server}`);
+  console.log(`  Fingerprint: ${identity.toFingerprint()}`);
+}
+
+/** Publish only the keys. Mail signup submits its signed detail separately. */
+export async function publishIdentity(identity: Identity, server: string): Promise<void> {
+  const summary = identity.summary;
+  const lookup = await fetch(
+    apiUrl(server, `/api/v1/identity/${summary.fingerprint}`),
+    { redirect: "error", signal: AbortSignal.timeout(15_000) },
+  );
+  const remote = await lookup.json().catch(() => null);
+  if (lookup.ok) {
+    if (
+      remote?.fingerprint !== summary.fingerprint ||
+      remote.signingKey !== summary.signingKey ||
+      remote.encryptionKey !== summary.encryptionKey ||
+      remote.signingKeyType !== summary.signingKeyType ||
+      remote.encryptionKeyType !== summary.encryptionKeyType
+    ) {
+      throw new Error("Server identity keys differ from local identity; refusing to publish.");
+    }
+    if (remote.revoked) throw new Error("The published identity is revoked.");
+    return;
+  }
+  // Older servers used 400 for an unknown subject.
+  if (lookup.status !== 404 && !(lookup.status === 400 && remote?.error === "unknown subject")) {
+    throw new Error(`Failed to query server identity: ${remote?.error ?? `HTTP ${lookup.status}`}`);
   }
 
   const fromState = null;
@@ -92,28 +84,18 @@ export async function cmdPublishIdentity(
 
   const res = await fetch(apiUrl(server, "/api/v1/identity"), {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-
-  let body: unknown = {};
-  try {
-    body = await res.json();
-  } catch {
-    // ignore parse errors
-  }
-
+  const body = await res.json().catch(() => null);
   if (!res.ok) {
-    const reason = (body as { error?: string } | undefined)?.error ??
-      `HTTP ${res.status}`;
-    console.error(`✗ Failed to publish identity: ${terminalText(reason)}`);
-    Deno.exit(1);
+    throw new Error(`Failed to publish identity: ${body?.error ?? `HTTP ${res.status}`}`);
   }
-
-  const fp = (body as { fingerprint?: string } | undefined)?.fingerprint ??
-    summary.fingerprint;
-  console.log(`✓ Identity published to ${server}`);
-  console.log(`  Fingerprint: ${fp}`);
+  if (body?.fingerprint !== summary.fingerprint) {
+    throw new Error("Server did not confirm the published fingerprint.");
+  }
 }
 
 export async function cmdFetchIdentity(

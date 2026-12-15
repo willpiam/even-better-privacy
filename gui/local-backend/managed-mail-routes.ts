@@ -8,7 +8,7 @@ import {
   NO_LATTICES_MAIL_MODE,
   TEST_MAIL_DOMAIN,
 } from "../../common/NoLattices.ts";
-import { EMAIL_DETAIL_PATHS, emailDetailMatches, hasVerifiedEmail, publishedMailboxDetail } from "../../common/EmailDetails.ts";
+import { EMAIL_DETAIL_PATHS, emailDetailMatches, hasVerifiedEmail } from "../../common/EmailDetails.ts";
 import {
   buildMailDeleteDetail,
   buildMailPasswordResetDetail,
@@ -42,6 +42,7 @@ import {
   checkoutOriginForServer,
   fetchEbpMailConfig,
   type MailEndpoint,
+  requestEbpMailbox,
   resolveManagedEmail,
   saveEbpMailAccount,
 } from "./route-support.ts";
@@ -480,8 +481,7 @@ export async function handleManagedMailRoutes(
       );
     }
 
-    const mailPassword = randomHex(16);
-    const { identity, result: { signupResult, email } } = await mutateIdentityForRequest(
+    const { identity, result: mailbox } = await mutateIdentityForRequest(
       ctx,
       undefined,
       async (current) => {
@@ -489,72 +489,21 @@ export async function handleManagedMailRoutes(
         if (!config.imap || !config.smtp) {
           throw new HttpError(STATUS.ServiceUnavailable, "this key server does not offer EBP email sign-up");
         }
-        const email = `${check.username}@${config.domain}`;
-        const { path, detail } = publishedMailboxDetail(email, publication);
-        if (publication === "opaque" && emailDetailMatches("email", current.getDetail("email"), email)) {
-          current.details.delete("email");
-        }
-        current.attachDetail(path, detail);
-        const entry = current.details.get(path);
-        if (!entry) {
-          throw new HttpError(
-            STATUS.InternalServerError,
-            "failed to sign email detail",
-          );
-        }
-
-        const res = await fetch(apiUrl(server, "/api/v1/mail/signup"), {
-          method: "POST",
-          headers: { "content-type": "application/json", ...headers },
-          body: JSON.stringify({
-            fingerprint: current.toFingerprint(),
-            username: check.username,
-            mailPassword,
-            detailProof: entry[1],
-            emailPublication: publication,
-            publicationNoticeVersion: body.publicationNoticeVersion,
-            acceptedMailboxTermsVersion: body.acceptedMailboxTermsVersion,
-          }),
+        return await requestEbpMailbox(current, server, {
+          username: check.username,
+          domain: config.domain,
+          headers,
+          emailPublication: publication,
+          publicationNoticeVersion: body.publicationNoticeVersion,
+          acceptedMailboxTermsVersion: body.acceptedMailboxTermsVersion,
         });
-        const signupResult = await res.json().catch(() => ({})) as Record<
-          string,
-          unknown
-        >;
-        if (!res.ok) {
-          const reason = typeof signupResult.error === "string"
-            ? signupResult.error
-            : `HTTP ${res.status}`;
-          throw new HttpError(
-            res.status === STATUS.Conflict || res.status === STATUS.PreconditionFailed ? res.status : STATUS.BadGateway,
-            reason,
-          );
-        }
-        if (current.encryptionKeyType === "hqc" && signupResult.email !== email) {
-          throw new HttpError(STATUS.BadGateway, "The key server returned an unexpected test email address.");
-        }
-        return { signupResult, email };
       },
     );
-
-    const imap = signupResult.imap as MailEndpoint;
-    const smtp = signupResult.smtp as MailEndpoint;
-    const login = typeof signupResult.login === "string" ? signupResult.login : email;
+    const { email, login, imap, smtp, mailPassword } = mailbox;
     const { accountId, accountConfig } = await saveEbpMailAccount(
       ctx.identityDir,
-      {
-        email,
-        login,
-        imap,
-        smtp,
-        fromName: toSafeString(body.fromName, 128),
-      },
+      { ...mailbox, fromName: toSafeString(body.fromName, 128) },
     );
-    const secretStore = await getMailSecretsStore(ctx.identityDir);
-    secretStore[accountId] = {
-      imapPassword: mailPassword,
-      smtpPassword: mailPassword,
-    };
-    await saveMailSecretsStore(ctx.identityDir, secretStore);
 
     return json({
       ok: true,

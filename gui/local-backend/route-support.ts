@@ -1,4 +1,5 @@
 import { MAX_ENCRYPTED_FILE_BYTES } from "../../common/FileLimits.ts";
+import { type EmailPublication, emailDetailMatches, publishedMailboxDetail } from "../../common/EmailDetails.ts";
 import { type MailboxTerms, parseMailboxTerms } from "../../common/MailboxTerms.ts";
 import {
   MAIL_MODE_HEADER,
@@ -27,9 +28,11 @@ import {
 import { loadIdentityPublic, toSafeString } from "./identity.ts";
 import {
   DEFAULT_MAIL_ACCOUNT,
+  getMailSecretsStore,
   getMailStore,
   type MailAccountConfig,
   normalizeMailConfig,
+  saveMailSecretsStore,
   saveMailStore,
 } from "./mail-account.ts";
 
@@ -178,8 +181,9 @@ export type EbpMailConfig = {
   enabled: boolean;
   domain?: string;
   noLattices?: boolean;
-  imap?: { host: string; port: number; secure: boolean };
-  smtp?: { host: string; port: number; secure: boolean };
+  imap?: MailEndpoint;
+  smtp?: MailEndpoint;
+  publicationNoticeVersion?: string;
   mailboxTerms?: MailboxTerms;
 };
 
@@ -189,7 +193,11 @@ export async function fetchEbpMailConfig(
 ): Promise<EbpMailConfig> {
   let res: Response;
   try {
-    res = await fetch(apiUrl(server, "/api/v1/mail/signup/config"), mode ? {headers: {[MAIL_MODE_HEADER]: mode}} : undefined);
+    res = await fetch(apiUrl(server, "/api/v1/mail/signup/config"), {
+      headers: mode ? { [MAIL_MODE_HEADER]: mode } : undefined,
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
   } catch (e) {
     throw new HttpError(
       STATUS.BadGateway,
@@ -222,6 +230,68 @@ export async function fetchEbpMailConfig(
 }
 
 export type MailEndpoint = { host: string; port: number; secure: boolean };
+
+export function isMailEndpoint(value: unknown): value is MailEndpoint {
+  const endpoint = value as Partial<MailEndpoint> | null;
+  return typeof endpoint?.host === "string" && !!endpoint.host &&
+    !/[\s/\\@?#]/.test(endpoint.host) &&
+    typeof endpoint.port === "number" && Number.isInteger(endpoint.port) &&
+    endpoint.port > 0 && endpoint.port <= 65535 &&
+    typeof endpoint.secure === "boolean";
+}
+
+/** The desktop and CLI persist this mutation only after signup succeeds. */
+export async function requestEbpMailbox(
+  identity: Identity,
+  server: string,
+  options: {
+    username: string;
+    domain: string;
+    headers?: Record<string, string>;
+    emailPublication: EmailPublication;
+    publicationNoticeVersion?: unknown;
+    acceptedMailboxTermsVersion?: unknown;
+  },
+) {
+  const { username, domain, emailPublication } = options;
+  const email = `${username}@${domain}`;
+  const { path, detail } = publishedMailboxDetail(email, emailPublication);
+  if (emailPublication === "opaque" && emailDetailMatches("email", identity.getDetail("email"), email)) {
+    identity.details.delete("email");
+  }
+  identity.attachDetail(path, detail);
+  const fingerprint = identity.toFingerprint();
+  const mailPassword = randomHex(16);
+  const res = await fetch(apiUrl(server, "/api/v1/mail/signup"), {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+    headers: { "content-type": "application/json", ...options.headers },
+    body: JSON.stringify({
+      fingerprint,
+      username,
+      mailPassword,
+      detailProof: identity.details.get(path)![1],
+      emailPublication,
+      publicationNoticeVersion: options.publicationNoticeVersion,
+      acceptedMailboxTermsVersion: options.acceptedMailboxTermsVersion,
+    }),
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new HttpError(
+      res.status === STATUS.Conflict || res.status === STATUS.PreconditionFailed ? res.status : STATUS.BadGateway,
+      typeof result?.error === "string" ? result.error.replaceAll(mailPassword, "[redacted]") : `HTTP ${res.status}`,
+    );
+  }
+  if (result?.ok !== true || result.email !== email ||
+    (result.fingerprint !== undefined && result.fingerprint !== fingerprint) ||
+    !isMailEndpoint(result.imap) || !isMailEndpoint(result.smtp)) {
+    throw new HttpError(STATUS.BadGateway, "The key server returned an unexpected mailbox response.");
+  }
+  const login = typeof result.login === "string" && result.login ? result.login : email;
+  return { email, login, imap: result.imap, smtp: result.smtp, mailPassword };
+}
 
 export function checkoutOriginForServer(
   domain: string,
@@ -297,6 +367,7 @@ export async function saveEbpMailAccount(identityDir: string, options: {
   login: string;
   imap: MailEndpoint;
   smtp: MailEndpoint;
+  mailPassword?: string;
   fromName?: string;
 }): Promise<{ accountId: string; accountConfig: MailAccountConfig }> {
   const accountConfig = normalizeMailConfig(DEFAULT_MAIL_ACCOUNT, {
@@ -324,6 +395,14 @@ export async function saveEbpMailAccount(identityDir: string, options: {
   });
   store.selectedAccountId = accountId;
   await saveMailStore(identityDir, store);
+  if (options.mailPassword) {
+    const secrets = await getMailSecretsStore(identityDir);
+    secrets[accountId] = {
+      imapPassword: options.mailPassword,
+      smtpPassword: options.mailPassword,
+    };
+    await saveMailSecretsStore(identityDir, secrets);
+  }
   return { accountId, accountConfig };
 }
 

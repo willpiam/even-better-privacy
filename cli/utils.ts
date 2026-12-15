@@ -266,10 +266,18 @@ export async function readPassword(prompt: string): Promise<string> {
 
   try {
     if (!rawSet) {
-      const buf = new Uint8Array(1024);
-      const n = await Deno.stdin.read(buf);
-      if (n === null) throw new Error("Failed to read password");
-      return new TextDecoder().decode(buf.subarray(0, n)).trim();
+      // A pipe can deliver the password and its confirmation in one write.
+      // Consume only this line so the next prompt sees its own answer.
+      const byte = new Uint8Array(1);
+      const line: number[] = [];
+      while (true) {
+        const n = await Deno.stdin.read(byte);
+        if (n === null && !line.length) throw new Error("Failed to read password");
+        if (n === null || byte[0] === 0x0a) break;
+        if (line.length >= 1024) throw new Error("Password is too long");
+        line.push(byte[0]);
+      }
+      return new TextDecoder().decode(new Uint8Array(line)).trim();
     }
 
     const decoder = new TextDecoder();
