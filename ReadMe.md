@@ -419,6 +419,7 @@ See the [legacy inventory](docs/legacy-inventory.md)
 for the removed compatibility paths and current formats retained.
 
 - create a PQPost mailbox and publish a new identity (`ebp signup [username]`)
+- recover an existing mailbox (`ebp recover-mailbox [username]`)
 - create and switch identities (`ebp generate [name]`, `ebp identities`,
   `ebp use <name>`)
 - view identity info and attached details (`ebp info`, `ebp details`)
@@ -464,8 +465,8 @@ The local identity name defaults to the username. Use `--name work` to
 choose a different one. Signup never replaces existing keys. If
 signup stops after saving the keys, retry with the same home and server
 using `deno task cli signup quicksender --identity work` (substitute the
-saved name). If the mailbox already exists, use **Restore access** in the
-desktop app with that identity.
+saved name). If the mailbox already exists, use `ebp recover-mailbox
+quicksender --identity work` with the same home and server.
 
 For scripts, specify `--opaque` or `--plaintext` and, when required,
 `--accept-terms <version>` after reviewing that version. Supply the identity
@@ -474,6 +475,40 @@ identity. Outside an interactive terminal, new identities also require
 `--recovery-output <new-file>`. This creates a **plaintext** JSON backup of
 the secret words and path with owner-only permissions on Unix. Move it to
 secure offline storage.
+
+### Recover an existing PQPost mailbox
+
+Restore the **original** identity from your encrypted identity file or its
+recovery words and path (see EBP-HD below). Do not generate a new identity.
+
+```sh
+deno task cli recover-mailbox --identity work
+# Optional: bind the reset to a known exact address
+deno task cli recover-mailbox quicksender --identity work
+```
+
+This explicitly rotates the IMAP/SMTP password, which can sign other devices
+out. Use the same key server and home as before (override with `--server`
+and `--home` if needed). The command prompts for the identity password; it
+must also unlock any existing encrypted mail credentials. Scripts may supply
+the password on standard input, one line. The current identity is used if
+`--identity` is omitted.
+
+No username is needed for an opaque address or an identity restored without
+its details: the original identity signs a domain-scoped reset proof, and the
+server returns its actual mailbox address. Recovery does not publish identity
+keys, change address visibility, or save the transient proof into the identity.
+The returned address is saved locally in the desktop mail account metadata;
+the new password is encrypted in the existing mail credential store. Existing
+accounts with that address are reused. Use `--show-mail-password` only on a
+terminal if you need to configure another mail client.
+
+If the reset succeeds remotely but the local save fails, fix the storage
+problem and rerun recovery (it rotates the password again). If the outcome of
+a reset is unknown because the connection was lost, retry with the same
+identity and server. Avoid concurrent mailbox edits in the desktop app while
+recovering; local account metadata and encrypted credentials are separate
+files. Recovery cannot restore a deleted mailbox or use a revoked identity.
 
 ### EBP-HD deterministic identities
 

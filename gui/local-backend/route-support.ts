@@ -369,7 +369,19 @@ export async function saveEbpMailAccount(identityDir: string, options: {
   smtp: MailEndpoint;
   mailPassword?: string;
   fromName?: string;
+  /** Recovery reuses the existing account ID, including a partial signup. */
+  replaceExisting?: boolean;
 }): Promise<{ accountId: string; accountConfig: MailAccountConfig }> {
+  const store = await getMailStore(identityDir);
+  const matches = options.replaceExisting
+    ? store.accounts.filter((account) =>
+      account.config.fromEmail?.toLowerCase() === options.email.toLowerCase()
+    )
+    : [];
+  if (matches.length > 1) {
+    throw new Error("Multiple local accounts match this address.");
+  }
+  const existing = matches[0];
   const accountConfig = normalizeMailConfig(DEFAULT_MAIL_ACCOUNT, {
     authType: "password",
     imapHost: options.imap.host,
@@ -380,19 +392,23 @@ export async function saveEbpMailAccount(identityDir: string, options: {
     smtpSecure: options.smtp.secure,
     username: options.login,
     fromEmail: options.email,
-    fromName: options.fromName ?? "",
+    fromName: options.fromName ?? existing?.config.fromName ?? "",
     persistSecrets: true,
   });
-  const store = await getMailStore(identityDir);
-  const accountId = `mail-${randomHex(8)}`;
+  const accountId = existing?.id ?? `mail-${randomHex(8)}`;
   const now = Date.now();
-  store.accounts.push({
-    id: accountId,
-    name: "EBP Mail",
-    config: accountConfig,
-    createdAt: now,
-    updatedAt: now,
-  });
+  if (existing) {
+    existing.config = accountConfig;
+    existing.updatedAt = now;
+  } else {
+    store.accounts.push({
+      id: accountId,
+      name: "EBP Mail",
+      config: accountConfig,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
   store.selectedAccountId = accountId;
   await saveMailStore(identityDir, store);
   if (options.mailPassword) {

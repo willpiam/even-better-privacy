@@ -16,6 +16,7 @@ import {
 } from "./commands/identity.ts";
 import { cmdHd } from "./commands/hd.ts";
 import { cmdSignup } from "./commands/signup.ts";
+import { cmdRecoverMailbox } from "./commands/recover-mailbox.ts";
 import { cmdImportContact, cmdListContacts } from "./commands/contacts.ts";
 import {
   cmdDecrypt,
@@ -134,6 +135,12 @@ COMMANDS:
     --accept-terms <version>  Accept the indicated PQPost Mailbox Terms
     --recovery-output <file>  Save the secret phrase and path as plaintext in a new private file
     --show-mail-password      Reveal the generated mail password in the terminal
+    Defaults to https://keys.pqpost.com if no server is configured.
+
+  recover-mailbox [username]  Rotate an existing @pqpost.com mailbox password
+    --identity <name>   Use the original or restored identity (default: current)
+    --show-mail-password  Reveal the new mail password on a terminal
+    Omit username to discover the mailbox using the identity.
     Defaults to https://keys.pqpost.com if no server is configured.
 
   generate [name]       Generate a new identity (default: identity)
@@ -352,6 +359,9 @@ async function main(): Promise<void> {
   switch (command) {
     case "signup":
       await cmdSignup(args, ctx);
+      break;
+    case "recover-mailbox":
+      await cmdRecoverMailbox(args, ctx);
       break;
     case "generate":
       await cmdGenerate(args, ctx);

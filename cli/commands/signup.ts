@@ -110,7 +110,11 @@ function signupTarget(args: Args, ctx: CLIContext) {
   };
 }
 
-async function checkAddress(server: string, username: string) {
+async function checkAddress(
+  server: string,
+  username: string,
+  recoveryName?: string,
+) {
   const config = await fetchEbpMailConfig(server);
   if (
     config.enabled !== true || config.domain !== DOMAIN ||
@@ -141,7 +145,11 @@ async function checkAddress(server: string, username: string) {
     );
   }
   if (result?.available !== true || result.purchasable) {
-    throw new Error(result?.reason || "That address is unavailable.");
+    const reason = result?.reason || "That address is unavailable.";
+    const recovery = recoveryName
+      ? ` If this is your mailbox, run 'ebp recover-mailbox ${username} --identity ${recoveryName}' with the same home and server.`
+      : "";
+    throw new Error(reason + recovery);
   }
   if (
     result.username !== username ||
@@ -304,7 +312,11 @@ async function signup(args: Args, ctx: CLIContext): Promise<void> {
   await checkIdentityPath(local, !!profile);
   const email = `${username}@${DOMAIN}`;
   console.log(`Checking ${email} on ${server}…`);
-  const terms = await checkAddress(server, username);
+  const terms = await checkAddress(
+    server,
+    username,
+    profile ? undefined : local.currentIdentity,
+  );
   const emailPublication = reviewPublication(args, terms);
   const output = args["recovery-output"] as string | undefined;
   if (
@@ -384,7 +396,7 @@ async function signup(args: Args, ctx: CLIContext): Promise<void> {
       `Identity ${name} is saved. Retry with --identity ${name} on the same server if the address is still available.`,
     );
     console.error(
-      "If the mailbox was created, use Restore access in the desktop app with this identity.",
+      `If the mailbox was created, run 'ebp recover-mailbox ${username} --identity ${name}' with the same home and server.`,
     );
     throw error;
   }
