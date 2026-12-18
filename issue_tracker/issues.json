@@ -1,5 +1,5 @@
 {
-  "next_id": 112,
+  "next_id": 146,
   "issues": [
     {
       "id": 94,
@@ -47,6 +47,210 @@
       "id": 101,
       "description": "Server-identity deserialization and sender resolution are duplicated across divergent desktop modules, leaving dead code and recurring revocation drift.\n\nAcross the desktop local backend, GET /api/v1/identity/:fingerprint payloads are reconstructed into ExternalIdentity objects in five separate places with inconsistent field preservation: gui/local-backend/sender-context.ts:21-46 omits revoked and revokedDetails; gui/local-backend/message-routes.ts:654-688 (tryFetchFromServer) preserves revoked and revokedDetails; gui/local-backend/publication-routes.ts:200-214 omits detailsMeta/revoked/revokedDetails while lines 355-400 strip revokedDetails; and gui/local-backend/resolve-verified-email.ts:89-112 (toExternal) performs its own stripping and defaulting. In addition, message-routes.ts:654-804 retains a second copy of tryFetchFromServer, buildEmbeddedContact, and fallback contact/server/embedded branches after tryResolveSenderForCtx (which already runs that exact sequence via common/SenderResolution.ts:23-77), causing shadowed logic and duplicate failed server fetches when resolution returns null. Similarly, gui/local-backend/resolve-verified-email.ts:7-11 and :60-87 retain unused searchVerifiedEmailIdentity/VerifiedEmailPage imports and an uncalled fetchSearchPage helper left over after migrating to common/VerifiedEmailLookup.ts. This duplication has already produced behavioral drift (e.g., sender-context.ts dropping revocation flags that message-routes.ts:682-683 kept).\n\nSource trace across gui/local-backend/sender-context.ts:21-46, gui/local-backend/message-routes.ts:654-804, gui/local-backend/publication-routes.ts:200-214 and :355-400, gui/local-backend/resolve-verified-email.ts:7-11 and :60-112, and common/SenderResolution.ts:23-77.\n\nReviewed commit: acb3f6ce75a969a77d67e2c9f9e24708bff21827.",
       "criticality": "medium",
+      "category": "code readability/maintainability"
+    },
+    {
+      "id": 112,
+      "description": "Two desktop creations can overwrite an identity without permission.\n\nThe desktop generate route checks for an existing name before creating its keys (gui/local-backend/identity-routes.ts:319-350). The HD creation route has the same gap at lines 139-170. cli/utils.ts:482-494 and cli/atomic-file.ts:6-26 use exclusive creation for a temporary file but then rename it over the destination. A second request can pass the same initial check. cli/commands/identity.ts:35-45,74-100 also checks first, then waits for two prompts before replacing the destination. The sequential duplicate test misses this case.\n\nUsing the real desktop request handler with an isolated home, I sent two simultaneous POST /api/v1/identity/generate requests for the same unused name with force=false. Both returned HTTP 201 with different fingerprints. Reopening the saved identity recovered only one of them. The other private key was lost despite a successful response. The no-overwrite guarantee needs to hold at the point where the identity becomes visible.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 113,
+      "description": "Opening mail can terminate the packaged desktop backend.\n\ngui/local-backend/mail-routes.ts:542,716 invokes parseMailSourceInWorker for a message or an attachment. gui/local-backend/mail-imap.ts:269-285 sets Worker.deno.permissions. scripts/build_desktop_backend_sidecar.ts:35-59 omits --unstable-worker-options and the worker entry point. deno.json:36,38,46 enables the flag for the GUI test task and the gui command but omits it for gui:local-backend.\n\nThe Linux sidecar built successfully and its embedded file list included mail-imap.ts but omitted mail-worker.ts. A minimal Deno 2.6.6 executable compiled with the release permission flags calling the real parser on a small local email exited with status 70 and “Unstable API 'Worker.deno.permissions'”. The parser also exited 70 under Deno 2.9.9 without the flag. In a second 2.6.6 build including the flag and worker file, the worker failed to load mailparser with NotCapable under its read policy. A packaged mail-open smoke test would exercise these requirements without needing a live mailbox. I tested the compiled parser and build output, not a complete Tauri installation.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 114,
+      "description": "HD recovery loses the counters needed to update or revoke a published identity.\n\nIdentity.fromAccount (core/Identity.ts:492-493,529-550) reproduces keys but starts the detail and ordinary revocation counters at zero. The server retains prior maxima (server/handlers/identity.ts:356-366, server/db/index.ts:441-477, server/handlers/revocation.ts:141-150). An ordinary identity revocation is saved locally before publication (core/Identity.ts:968-994, cli/commands/details.ts:131-160). common/RevocationRetry.ts:4-11 reuses the same certificate on every retry, including from gui/local-backend/revocation-routes.ts:110 and mobile/src/services/revocation.ts:7-9,67-72.\n\nWith real handlers and in-memory SQLite, I published a detail, revoked it and published its replacement (all HTTP 200). Deriving the same HD slot produced the same fingerprint. Its first new detail on a different path returned 400, “nonce must be increasing”. Two consecutive attempts to publish an identity revocation both returned 400, “revocation nonce must be greater than previous revocations”. The local identity can look revoked while the server still considers it active. Recovery needs to reconcile previously used counters without weakening replay checks. The separate emergency certificate range is unaffected.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 115,
+      "description": "Desktop treats partial SMTP acceptance as delivery to every recipient.\n\ngui/local-backend/mail-send.ts:74-98 passes a multi-recipient envelope to Nodemailer and discards info.accepted and info.rejected. Nodemailer can resolve sendMail when at least one address is accepted. Both the ordinary and EBP routes (gui/local-backend/mail-routes.ts:767-789,972-1005) then return success, and gui/js/mail.js:1298-1316 reports the status of the Sent copy.\n\nI used the real deliverSmtpAndAppendSent with local SMTP and IMAP stubs. The transport resolved with one accepted and one rejected recipient. The helper returned only a message ID and savedToSent=true. A sender gets no indication that a recipient was missed and retrying everyone can duplicate delivery. Preserve partial outcomes and identify which addresses need attention. No mail was sent externally.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 116,
+      "description": "Concurrent desktop mail saves can leave account settings and credentials out of sync.\n\ngui/local-backend/mail-routes.ts:194-274 reads the entire account list, modifies it and replaces the file, then separately updates the credential store. gui/local-backend/mail-account.ts:123-142,232-240,285-305 makes individual replacements atomic but does not serialize the two read-modify-write operations by home. This is independent of the mobile storage code in historical issue #55.\n\nAfter unlocking a fresh test identity through the real desktop routes, I submitted two concurrent POST /api/v1/mail/account requests with createNew=true, different account names and persisted test credentials. Both returned 200 with distinct account IDs. After locking and unlocking, the account list contained only the second ID with hasStoredSecret=false. The decrypted secret store contained only the first ID. Neither saved account could be used as configured. The surviving IDs depend on write order. Account and secret mutations need to preserve the same set of records across overlapping requests.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 117,
+      "description": "The macOS application looks for its backend in the wrong bundle directory.\n\ndesktop/src-tauri/tauri.conf.json:38-40 declares ebp-gui-backend solely as an external binary. build_desktop_mac.sh:47-70 asks Tauri for a DMG. desktop/src-tauri/src/main.rs:20-28,104-182 searches Resource and resource_dir, with only an APPDIR/usr/bin alternative specific to AppImage. Normal macOS launches have no APPDIR. Failure propagates out of setup before the backend starts.\n\nI traced the locked dependencies. The CLI in desktop/package-lock.json:12-14 uses tauri-bundler 2.11.0. Its src/bundle/macos/app.rs:71-76,97-101 and src/bundle/settings.rs:1342-1355 copy external binaries into Contents/MacOS with the target suffix removed. tauri-utils 2.8.3 (desktop/src-tauri/Cargo.lock:3367-3368, upstream src/platform.rs:328-334) resolves resources under Contents/Resources. None of the shell's macOS candidates points to Contents/MacOS/ebp-gui-backend. This is a packaging trace, not a native launch test. Resolve the specific signed bundle location while retaining the restricted lookup intended by F-TAURI-03.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 118,
+      "description": "A failed CLI HD replacement can destroy the previous identity file.\n\ncli/commands/hd.ts:156-184,312-315,338-341 writes directly to the destination when --force is set. Unlike ordinary generation at cli/commands/identity.ts:94-101, it bypasses cli/atomic-file.ts:1-26, which writes and flushes a complete temporary file before replacing the original. This failure requires only one writer and is independent of concurrent name collisions.\n\nI invoked cmdHd for new-identity --force on a disposable copy of a 46,310-byte valid identity. I supplied synthetic matching prompt inputs and imposed a 4,096-byte file-size limit only on that test process to simulate a failed write. The command exited 1 with a file-too-large error and left the destination as 4,096 bytes of invalid JSON. Neither the old identity nor the new one could be opened from that file. A failed replacement should preserve the previous private data.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "high",
+      "category": "correctness"
+    },
+    {
+      "id": 119,
+      "description": "A supported FrodoKEM endorsement becomes unreadable after withdrawal.\n\ncore/PeerVerification.ts:55,272-301 adds a signed withdrawal to a bundle without checking the resulting serialized size, then rejects input above 150,000 characters. mobile/src/services/endorsements.ts:102-120,130-150,155-161 persists the replacement, checks the byte limit when reopening and silently skips rejected files in the list.\n\nUsing the real TypeScript offer, proof, endorsement and withdrawal functions with SPHINCS+/FrodoKEM for the endorser, Dilithium/FrodoKEM for the peer and one-character labels, I generated a 130,233-byte ASCII bundle that parsed successfully. Its signed withdrawal produced 170,070 bytes. The same parser rejected it as too large. A user can lose access to the local record and recipients cannot import evidence of the withdrawal. This is a valid supported combination without unusually long user input. The writer and reader need a common size contract that covers withdrawn bundles.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 120,
+      "description": "Reattaching a detail leaves the replacement marked revoked locally.\n\ncore/Identity.ts:877-879,958-960,1007-1009 adds the new value to details but retains its path in revokedDetails. The C attach operation at c-core/src/identity.c:664-683 likewise only updates the live entry and nonce. common/RevocationRetry.ts:13-21 treats a new value as active and the server clears the old revocation on replacement (server/handlers/identity.ts:356-372, server/db/index.ts:161-176).\n\nI published a city, revoked it and published a different city with a fresh proof. The SQLite handlers accepted all three operations. getDetail returned the replacement, isDetailRevoked returned true and the server returned an empty revokedDetails list. gui/local-backend/identity-routes.ts:75-85 and gui/js/render.js:62,186-191 use that stale path to suppress the verified metadata, which can make a verified replacement appear unverified. For email, mobile/src/services/contactQr.ts:61-69 filters the replacement out of contact sharing. Historical revocations need to be distinguished from the current value's status.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 121,
+      "description": "A failed hierarchy acceptance can leave the relationship both pending and active.\n\nacceptPendingHierarchyProposal in server/hierarchy.ts:522-556 reads the proposal, calls the transactional relationship insertion at server/hierarchy.ts:272-318 and then removes the proposal separately (server/db/index.ts:813-817). The insert has committed before the delete. A failure between these writes makes the operation return an error even though the new parent is effective.\n\nI registered two local identities with SQLite, stored a verified one-signature proposal through verifyAndStorePendingHierarchyProposal and submitted the countersigned certificate. A temporary SQLite trigger simulated a delete failure. Both getPendingProposal and getHierarchyCertificateByChild then returned rows. After removing the failure, retrying the original acceptance returned “child already has a master”. The state changes need a single commit boundary or safe recovery for an already accepted proposal.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 122,
+      "description": "A failed first email delivery can block verification for a day.\n\nserver/verify-email.ts:34-36,144-176 reserves a token before sending and treats every transport error as possible success. server/db/index.ts:225-236 allows another issuance only after both the 15-minute cooldown and token expiry. This protects links after a lost SMTP acknowledgement but also covers failures before the message was sent. The resend path uses the same check (server/verify-email.ts:397-421).\n\nUsing SQLite and a local send stub that refused the first connection and succeeded thereafter, the first call returned delivery_unconfirmed. At 16 minutes and 1,439 minutes it returned pending without calling the now-working sender again. At 1,441 minutes it finally sent. A user with no link can be stuck for the default 24-hour token lifetime. Distinguish definite non-delivery from uncertain acceptance while retaining recipient limits and valid links.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 123,
+      "description": "Desktop accepts outgoing attachments its default reader cannot open.\n\ngui/local-backend/http.ts:155-156 permits large send requests and gui/local-backend/route-support.ts:78-95 applies the 25 MiB per-file limit from common/FileLimits.ts:1-2. gui/local-backend/mail-routes.ts:747-783 builds MIME attachments and gui/local-backend/mail-send.ts:75-86 appends the raw message to Sent. gui/local-backend/mail-imap.ts:228-230,253-267 caps the entire encoded message at 5 MiB by default before parsing. This also affects opening the message body at gui/local-backend/mail-routes.ts:542.\n\nI passed a 4,194,304-byte attachment through parseMailAttachmentInputs and Nodemailer's local stream transport. It was accepted and produced a 5,740,144-byte message. The actual reader rejected it with “mail source exceeds parse limit (5242880 bytes)” before any worker ran. Users can send messages they cannot reopen. Budget for encoded size and keep the body accessible when an attachment is large. The reader limit is configurable.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 124,
+      "description": "C and Python reject detail histories when the clock repeats or moves backward.\n\ncore/DetailProof.ts:120-139 specifies that nonces determine history order. core/Identity.ts:911-926 accepts distinct authenticated nonces without requiring a monotonic wall clock. c-core/src/identity.c:602-636 sorts by nonce, then also rejects adjacent timestamps that are equal or decreasing. python/ebp_core/__init__.py:1007-1019,1033-1035 creates signed details with millisecond wall time and exposes this C structural check.\n\nI attached two different signed details using Python's Identity with timestamps (100,100), (100,99) and (100,101) on fresh identities. verify_details returned false, false and true respectively. The nonces were distinct in each case. Rapid updates or a clock correction make valid histories appear malformed to native callers. This finding concerns the structural check, separate from signature authentication.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 125,
+      "description": "CLI HD discovery and recovery cannot select the Dilithium/HQC profile.\n\ncore/HdPath.ts:3-8,31-45 and core/tests/hqc_test.ts:82-91 support dilithium-hqc. ReadMe.md:183-191 describes the two experimental profiles. cli/main.ts:320-330 ties HQC availability to the no-lattices setting. cli/commands/hd.ts:69-85,297-312,344-355 applies the SPHINCS+-only creation policy even during discovery and explicit path derivation. core/Hqc.ts:27-32 requires HQC to be enabled.\n\nI ran hd discover with a valid test mnemonic, --profile dilithium-hqc and --gap-limit 1 against an isolated CLI home. With the setting off it exited 1 asking to enable HQC. With it on it exited 1 requiring SPHINCS+ and HQC-5. Neither setting permits recovering this slot from its mnemonic. This affects HD reconstruction of existing mixed-profile identities, independent of which profiles should be offered for new identities.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 126,
+      "description": "CLI password prompts corrupt redirected signatures and plaintext.\n\ncli/utils.ts:255-256,297-300,469 prints the password prompt and terminal newline on stdout. cli/commands/crypto.ts:21-31,54-75,218-226,271-297 uses that same stream for signed JSON and decrypted text. cli/main.ts:236-249 advertises commands whose output is redirected.\n\nWith a temporary identity, signing an input file and supplying the requested password through standard input produced a stream starting with “Enter password: {” followed by the JSON fields. Parsing the redirected file failed even though the command succeeded. With an explicit password the same signing command yielded valid JSON. The problem also affects plaintext emitted after a prompt. Keep prompts and diagnostics separate from the data stream.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 127,
+      "description": "CLI signing and encryption silently trim piped messages.\n\ncli/utils.ts:310-328 applies trim() to the full decoded stdin stream. cli/commands/crypto.ts:27-36,171-184 uses that stream as plaintext for signing and encryption but preserves file contents via Deno.readTextFile.\n\nI signed identical text containing two leading spaces, two lines and a trailing newline from a file and through a pipe. The file payload preserved the spaces and final newline. The piped payload removed both. The message hash is computed after this change, so the signed content differs and detached verification against the original text can fail. Message input needs a separate exact-text path from trimmed structured input.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 128,
+      "description": "Piped passwords and HD mnemonics compete for the same input stream.\n\ncli/commands/hd.ts:95-114,166-170,301-312,325-338 reads a piped mnemonic until EOF and subsequently asks for two passwords on that same stream. With an explicit mnemonic, cli/utils.ts:268-273 reads up to 1,024 bytes in one operation for the first password, potentially consuming the confirmation. cli/commands/crypto.ts:21-32,171-185 likewise shares stdin between messages and password prompts in the pipelines shown at cli/main.ts:236-249.\n\nUsing a fresh name and test mnemonic, piping the mnemonic to hd new-identity failed at the first password read. Passing the mnemonic explicitly and piping two matching password lines together failed at confirmation. Both commands exited 1. Separating interactive secret entry from data input and reading one line per prompt would allow documented pipelines to work.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 129,
+      "description": "The website sends original message text during local verification without a separate choice.\n\nwebsite/verify.html:44-52,70-89 presents a single Verify action and a prefilled server. website/privacy.html:65 says the verifier can send the signature payload. website/verify.js:317-318,373-390,493-509 starts updateAdvisory after a local signature check. Lines 224-232 post the entire payload, any separate message and any supplied public identity to the selected server. This happens even when the embedded keys suffice for local verification. Detached message text is additional to the signature payload.\n\nI captured the request in Chromium with a local test endpoint and embedded keys. Both an attached and a detached signature sent the original plaintext. For a signed file the code uses a reconstructed hash/context message, so this observation does not imply upload of raw file bytes. A local-only default and an explicit advisory action explaining what leaves the browser would give users a choice before disclosure.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 130,
+      "description": "A previous detached message overrides a newly loaded attached message.\n\nThe website labels the separate message field for detached signatures (website/verify.html:78-82). website/verify.js:373-389 copies that field for every non-file payload and gives it priority over the attached text. server/handlers/verify.ts:71-82 takes the opposite order for attached messages.\n\nIn local Chromium a genuine attached signature verified successfully with the field empty. After verifying a detached message, leaving different text in that field and loading the same valid attached payload produced “Signature is INVALID”. The advisory POST also included the unrelated previous text. Scope the override to detached signatures so both checks operate on the same message.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 131,
+      "description": "The website can display a valid verdict for inputs that have changed.\n\nwebsite/verify.js:180-222,249-256,491-509 resets or cancels the previous check on Clear or another Verify click. Editing the message, payload or key and selecting a replacement file do not invalidate the old verdict. When a replacement file fails to parse, only the summary changes and the earlier JSON stays in the field used for verification.\n\nIn Chromium I verified a detached signature and changed the message. The valid summary remained visible. Selecting an invalid JSON file then reported a parse error while the payload field still held the old signature. A user can attribute an earlier result to a different input or recheck the wrong file. Bind results and asynchronous updates to the current inputs and invalidate an unusable selection.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 132,
+      "description": "The website accepts unsupported signature payload types and versions.\n\ndocs/legacy-inventory.md:12-16 and core/PayloadInput.ts:5-27 define a current type and version contract, including the unversioned signed-file exception. website/verify.js:262-275,317-318,373-389,456-469,493-509 treats non-file objects as generic message input and passes only message, hash, salt and signature to the cryptographic check.\n\nIn local Chromium with a genuine ML-DSA message fixture, changing only version to 999 or only type to an unknown value still yielded “Signature is valid (verified client-side)”. The original message signature was genuine. The problem is accepting an unsupported outer format without indicating that its semantics are unknown. This is separate from the previously fixed CLI reader in #41.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 133,
+      "description": "HD discovery requests complete published identities only to discard them.\n\ncli/commands/hd.ts:243-257, gui/local-backend/identity-routes.ts:225-240 and mobile/src/services/hd.ts:115-135 issue a full identity GET for each derived fingerprint. common/Discovery.ts:7-19 uses the status and cancels successful response bodies. server/main.ts:256-257 and server/handlers/identity.ts:251-292 already support ?view=exists. Without it, each hit loads full keys, detail proofs, metadata and revocation state and serializes them before the caller can cancel.\n\nWith SQLite, a Dilithium/Kyber identity and one signed name, the real handler returned HTTP 200 in both modes. The default body was 19,516 bytes and the existence view was 82 bytes. These are generated sizes, not measured network transfer. The extra work recurs on each published hit in a scan. Historical #109 covered the desktop startup list, which already uses the lightweight view in gui/js/render.js:142. These independent discovery loops still use the full endpoint.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "efficiency"
+    },
+    {
+      "id": 134,
+      "description": "Mobile TypeScript checks fail against the declared React 19 types.\n\nmobile/package.json:26,56,63 selects React 19, its React 19 typings and TypeScript. Many components still use global JSX.Element return annotations, including mobile/src/components/AppButton.tsx:32, mobile/src/components/AuthenticityBadge.tsx:27 and mobile/src/components/BrowseContactsModal.tsx:50. The scoped JSX namespace in React 19 does not supply this global. mobile/tsconfig.json:1-8 also restricts ambient types while pulling in shared code with different runtime imports.\n\nAfter a clean mobile package install, running the project's tsc --noEmit from mobile reported 59 “Cannot find namespace 'JSX'” diagnostics plus errors resolving shared types, globals and imports. All 415 Jest tests passed. The mobile job at .github/workflows/application.yml:27-37 only executes Jest, so it cannot distinguish new type regressions from this backlog. Restore a passing type check covering the mobile entry points and shared boundaries. This is a static checking gap, independent of compiling an Android release.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "code readability/maintainability"
+    },
+    {
+      "id": 135,
+      "description": "PostgreSQL CI skips the identity mutation and large nonce migration checks.\n\nserver/tests/identity_mutations_test.ts:15-23 selects SQLite unless IDENTITY_TEST_POSTGRES is exactly true. The PostgreSQL-specific backfill case at lines 219-259 is explicitly ignored otherwise. It writes a nonce above 32 bits, simulates legacy storage and reopens the schema to check the numeric comparison.\n\nWorkflow inspection shows .github/workflows/application.yml:9-25 runs test:server in SQLite mode. Its PostgreSQL job at lines 38-63 sets three other opt-in variables and lists three other test files. It neither selects this file nor sets its flag. The database-specific migration and mutation checks therefore cannot fail the advertised PostgreSQL job. This matters because the backfill and integer representations differ by database. I verified test selection by inspection only.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "code readability/maintainability"
+    },
+    {
+      "id": 136,
+      "description": "The CLI strips leading and trailing spaces from identity passwords.\n\ndocs/legacy-inventory.md:20 says password bytes are preserved exactly. cli/utils.ts:268-273,297-300 trims both the piped and interactive input paths. In terminal mode the line terminator is already excluded at lines 282-285. cli/commands/identity.ts:74-99 uses the trimmed result for generation. cli/utils.ts:469-473 uses it to open the identity, while an explicitly supplied password bypasses that transformation.\n\nA synthetic password with two spaces at either end passed through readPassword lost all four spaces. This can make an identity created with intentional surrounding spaces in a different client impossible to open through the CLI prompt, and creates a different password than the user entered during generation. Only the input framing should be removed.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 137,
+      "description": "Windows builds can copy an older MSI into the release output.\n\nbuild_desktop_windows.sh:49-58 sorts all existing MSI names in the bundle directory and copies the last one to EBP.msi. The CLI pinned at desktop/package-lock.json:12-14 uses tauri-bundler 2.11.0. Its src/bundle/windows/msi/mod.rs:221-254,491-496,894-897 cleans the intermediate wix directory and creates the versioned installer in bundle/msi, where older filenames can remain.\n\nI ran the script in an isolated copy with the OS check and npm build stubbed. The directory contained EBP_0.1.9_x64_en-US.msi and the stub produced EBP_0.1.10_x64_en-US.msi. The script reported success and EBP.msi contained the previous file. This tests artifact selection on a reused build directory, not a Windows build. Select the installer from this invocation and fail on ambiguity.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 138,
+      "description": "The desktop hides the revocation banner for the current identity.\n\ngui/local-backend/identity-routes.ts:75-85 supplies the field revoked. gui/js/ui.js:164-174 returns the JSON unmodified but gui/js/render.js:42-62 reads res.isRevoked and defaults to false. gui/js/revocation.js:28-42 then hides the warning and shows the revocation form. This refresh runs immediately after the user revokes their own identity (gui/app.js:1743-1755).\n\nUsing a temporary identity I revoked it locally and fetched its public data. Both requests returned 200 and the response had revoked=true and no isRevoked field. Feeding that exact response to the shipped render modules and HTML in Chromium loaded the fingerprint, set state.isRevoked=false, hid the banner and displayed the form. The saved revocation remained intact. This concerns the user's own identity display, independently of sender and contact decisions in #95 and #96.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 139,
+      "description": "Mobile file signing and verification load entire files into JavaScript memory.\n\nmobile/src/screens/crypto/SignFileScreen.tsx:19-35 and mobile/src/screens/crypto/VerifyFileScreen.tsx:19-26 pass an arbitrary local URI or a picker result from mobile/src/screens/crypto/toolFiles.ts:19-36. mobile/src/services/signVerify.ts:89-102,113-122 reads the entire file as Base64, decodes it into a second buffer and hashes it (also mobile/src/services/signVerifyLogic.ts:130-146). The verification path does the read before checking the signature payload type. These operations only need the digest and have no input limit or streaming step.\n\nA Jest probe with the project's reference native implementation and stubbed storage and filesystem signed and verified a tiny file. It observed two whole-file readFile calls and zero stat calls. Memory use scales with the complete file plus its Base64 representation. Large documents or videos can exhaust a mobile process. No on-device memory measurement was made. A streaming digest or bounded read would keep this path usable. Historical #91 concerned email compose, a separate reader.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "efficiency"
+    },
+    {
+      "id": 140,
+      "description": "Mobile signing leaves each native identity handle waiting for later cleanup.\n\nmobile/src/services/storage.ts:209-225,307-312,337-345 opens an identity for each operation. mobile/src/services/signVerify.ts:34-38,89-102,171-176 returns the result without releasing the handle, including on errors. mobile/src/nativeCore/Identity.ts:65-71,110-114,423-430 makes finalization optional. In mobile/android/ebp-core/src/main/cpp/ebp_core_jni.c:22-23,52-96,125-130 idle pruning runs on registration or release. Capacity eviction at 32 handles and module invalidation (mobile/android/ebp-core/src/main/java/com/mobile/ebpcore/EbpNativeCoreModule.kt:78-81) limit retention, but the idle threshold is not a scheduled cleanup.\n\nIn Jest I used the project's reference native facade with a fresh identity per load and spied on release. Three successful message signatures and one file signature created four handles and made zero explicit releases. Subsequent cleanup depends on garbage collection or registry activity. This is avoidable retention of native key objects, not evidence of an unbounded leak. The existing scoped cleanup in mobile/src/services/mail/ebpMail.ts:147-160 illustrates the expected lifetime.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "efficiency"
+    },
+    {
+      "id": 141,
+      "description": "Desktop HD scans repeatedly read and authenticate unchanged preferences.\n\ngui/local-backend/identity-routes.ts:203-218 already has a context but reads state again for the server and calls getContext for each local identity. cli/utils.ts:66-99,105-116,186-205 reads state.json and state.key, imports a key and computes an HMAC each time. gui/local-backend/route-support.ts:338-346 does similar work in nextHdIdentity, consulting the default home before overriding file paths. The normal list route at gui/local-backend/identity-routes.ts:43-54 reuses the context.\n\nI counted Deno.readTextFile calls for a local POST /api/v1/hd/discover with ten identity files, gap limit one and no server. It succeeded with ten identity reads plus twelve reads each of state.json and state.key. Reusing the request context avoids two extra file reads and an authentication pass per entry without skipping validation at the request boundary.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "low",
+      "category": "efficiency"
+    },
+    {
+      "id": 142,
+      "description": "Published revocation instructions still assign emergency certificates nonce zero.\n\nReadMe.md:314-316 and wiki/revocation-system.md:60-71 describe zero as the special emergency nonce. core/Revocation.ts:284-295 and core/Identity.ts:1041-1056 assign emergency certificates a separate range beginning at 2^31. server/handlers/revocation.ts:126-150 checks uniqueness there and treats zero as an ordinary nonce subject to the previous maximum.\n\nThe earlier F-CRYPTO-01 implementation change is present. The current user and integration guides still teach the old rule. An integrator following that guidance can create a certificate rejected after a prior ordinary revocation. The documentation should describe how current generators and verifiers distinguish the ranges.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "low",
+      "category": "code readability/maintainability"
+    },
+    {
+      "id": 143,
+      "description": "The onboarding resume test stops before it can exercise any saved order.\n\nThe test page in scripts/test_onboarding_resume.mjs:22-26,77-90 imports the actual onboarding module but intercepts its UI dependency and exports only api and setStatus. gui/js/onboarding.js:2,65,434,468 also imports setButtonLoading, provided in production by gui/js/ui.js:98. The mock fails module linking before initialization, leaving the ready flag unset. The browser scenario in package.json:16 is also absent from the application and website CI jobs.\n\nnpm run test:onboarding-resume timed out after 30 seconds at scripts/test_onboarding_resume.mjs:119-120 in local Chromium. Observing the page error revealed “The requested module './ui.js' does not provide an export named 'setButtonLoading'”. Supplying just that missing export in an isolated test harness allowed the initial signup and reload assertions to run. The timeout hides a test dependency mismatch and prevents the later payment, consent and cancellation checks from running.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "code readability/maintainability"
+    },
+    {
+      "id": 144,
+      "description": "Resumed mailbox setup asks for a password before checking updated terms.\n\ngui/js/onboarding.js:174-195 resets wizard.mailboxTerms and loads the configuration into productionConfig. The resume action at lines 261-274 tests mailboxTermsAccepted before loading the applicable terms. Lines 57-58 treat missing terms as accepted. runCreateSteps only refreshes the terms after asking for an identity password (lines 641-663). This reverses the order specified in scripts/test_onboarding_resume.mjs:159-172. With an older order lacking its publication choice, the first consent screen can also enable Continue while the terms are hidden.\n\nUsing the actual GUI modules in Chromium with a local mock payment server and the missing test UI export supplied, I resumed an order after changing the advertised terms from version 1 to 2. The password prompt appeared while the publication notice was hidden. With an order-only record, selecting publication enabled Continue with no terms visible. After the password prompt, the wizard returned to publication for a second pass. The final guard still prevents signup until acceptance. Load the applicable requirements before prompting so users can review them together.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "medium",
+      "category": "correctness"
+    },
+    {
+      "id": 145,
+      "description": "Parallel server tests change each other’s HQC registration policy.\n\nserver/tests/main_handlers_test.ts:111-127 sets EBP_ENABLE_HQC=false and builds an identity before testing that registration is paused. server/tests/mail_signup_test.ts:306-319,363-364 sets the same process-wide variable to true for experimental provisioning. Both restore it afterwards, which does not isolate overlapping tests. server/handlers/identity.ts:174-179 reads the value at request time via server/handlers/experimental-identity.ts:10-12.\n\nOn Deno 2.9.9 with SQLite, a parallel server run failed the paused-registration check. Running just these two cases together with --parallel and DENO_JOBS=2 reproduced HTTP 200 where line 125 expects 400. Both cases passed together without --parallel. The normal runner at server/tests/psql_test_runner.ts:3-14 runs sequentially. This is a test isolation issue when developers parallelize the suite, with no evidence of a failure under a fixed production setting.\n\nReviewed commit: d53936938f4178a67757fdf5f8348bba594249f3.",
+      "criticality": "low",
       "category": "code readability/maintainability"
     }
   ]
