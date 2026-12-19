@@ -97,7 +97,15 @@ export async function cmdGenerate(
   await ensurePrivateDir(ctx.contactsDir);
 
   const storageData = identity.toStorageFormat(password);
-  await writePrivateFileAtomic(newFormatPath, storageData);
+  try {
+    await writePrivateFileAtomic(newFormatPath, storageData, { createNew: !force });
+  } catch (error) {
+    if (!force && error instanceof Deno.errors.AlreadyExists) {
+      console.error("Identity already exists. Use --force to overwrite.");
+      Deno.exit(1);
+    }
+    throw error;
+  }
   await updateState(ctx.identityDir, { currentIdentity: identityName });
 
   console.log("\n✓ Identity generated successfully!");

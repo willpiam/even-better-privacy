@@ -491,6 +491,7 @@ export async function saveIdentity(
   ctx: CLIContext,
   password: string,
   identity: Identity,
+  options: { createNew?: boolean } = {},
 ): Promise<void> {
   const baseName = ctx.currentIdentity;
   const dir = ctx.identityDir;
@@ -498,7 +499,7 @@ export async function saveIdentity(
 
   await ensurePrivateDir(dir);
   const storageData = identity.toStorageFormat(password);
-  await writePrivateFileAtomic(newPath, storageData);
+  await writePrivateFileAtomic(newPath, storageData, options);
 
   ctx.identityPath = newPath;
 }

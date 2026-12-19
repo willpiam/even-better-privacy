@@ -85,6 +85,7 @@ export async function saveIdentity(
   ctx: CLIContext,
   password: string,
   identity: Identity,
+  options: { createNew?: boolean } = {},
 ): Promise<void> {
   const baseName = ctx.currentIdentity;
   const dir = ctx.identityDir;
@@ -92,10 +93,29 @@ export async function saveIdentity(
 
   await ensurePrivateDir(dir);
   const storageData = identity.toStorageFormat(password);
-  await writePrivateFileAtomic(newPath, storageData);
+  await saveIdentityStorage(newPath, storageData, options);
   console.log(`Saved identity to ${newPath}`);
 
   ctx.identityPath = newPath;
+}
+
+/** Commit a complete identity file, translating only an exclusive-name conflict. */
+export async function saveIdentityStorage(
+  path: string,
+  storageData: string,
+  options: { createNew?: boolean } = {},
+): Promise<void> {
+  try {
+    await writePrivateFileAtomic(path, storageData, options);
+  } catch (error) {
+    if (options.createNew && error instanceof Deno.errors.AlreadyExists) {
+      throw new HttpError(
+        STATUS.Conflict,
+        "identity already exists; pass force to overwrite",
+      );
+    }
+    throw error;
+  }
 }
 
 /** Re-save with an already-derived storage key (unlock session path). */

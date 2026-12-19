@@ -59,3 +59,49 @@ Deno.test("atomic private-file replacement preserves the original on partial wri
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+Deno.test("concurrent exclusive publication retains exactly the winning bytes", async () => {
+  const dir = await Deno.makeTempDir();
+  const path = `${dir}/same.identity.json`;
+  try {
+    const contents = [
+      "first disposable identity",
+      "second disposable identity",
+    ];
+    const results = await Promise.allSettled(
+      contents.map((content) =>
+        writePrivateFileAtomic(path, content, { createNew: true })
+      ),
+    );
+    assertEquals(results.filter((r) => r.status === "fulfilled").length, 1);
+    const loser = results.find((r) =>
+      r.status === "rejected"
+    ) as PromiseRejectedResult;
+    assertEquals(loser.reason instanceof Deno.errors.AlreadyExists, true);
+    const winner = results.findIndex((r) => r.status === "fulfilled");
+    assertEquals(await Deno.readTextFile(path), contents[winner]);
+    assertEquals(Array.from(Deno.readDirSync(dir), (e) => e.name), [
+      "same.identity.json",
+    ]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("exclusive publication fails closed if hard links are unsupported", async () => {
+  const dir = await Deno.makeTempDir();
+  const path = `${dir}/identity.json`;
+  const link = Deno.link;
+  try {
+    Deno.link = () =>
+      Promise.reject(new Deno.errors.NotSupported("no hard links"));
+    await assertRejects(
+      () => writePrivateFileAtomic(path, "disposable", { createNew: true }),
+      Deno.errors.NotSupported,
+    );
+    assertEquals(Array.from(Deno.readDirSync(dir)), []);
+  } finally {
+    Deno.link = link;
+    await Deno.remove(dir, { recursive: true });
+  }
+});

@@ -1,5 +1,4 @@
 import {identityIsPublished} from "../../common/Discovery.ts";
-import { writePrivateFileAtomic } from "../../cli/atomic-file.ts";
 import { Identity } from "../../core/Identity.ts";
 import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
 import { hasNoLatticesKeyTypes, NO_LATTICES_IDENTITY_REQUIRED } from "../../common/NoLattices.ts";
@@ -20,7 +19,7 @@ import {
   updateState,
 } from "../../cli/utils.ts";
 import { HttpError, json, readJson, STATUS } from "./http.ts";
-import { loadIdentityPublic, saveIdentity } from "./identity.ts";
+import { loadIdentityPublic, saveIdentity, saveIdentityStorage } from "./identity.ts";
 import {
   getUnlockStatus,
   loadIdentityForRequest,
@@ -136,10 +135,11 @@ export async function handleIdentityRoutes(
       });
     }
 
+    const force = body.force === true;
     const ctx = await getContext(home, name);
     try {
       await Deno.stat(ctx.identityPath);
-      if (!body.force) {
+      if (!force) {
         throw new HttpError(
           STATUS.Conflict,
           "identity already exists; pass force to overwrite",
@@ -167,7 +167,7 @@ export async function handleIdentityRoutes(
 
     await ensurePrivateDir(ctx.identityDir);
     await ensurePrivateDir(ctx.contactsDir);
-    await saveIdentity(ctx, password, identity);
+    await saveIdentity(ctx, password, identity, { createNew: !force });
     await updateState(ctx.identityDir, {
       currentIdentity: ctx.currentIdentity,
     });
@@ -275,7 +275,7 @@ export async function handleIdentityRoutes(
       ? body.password
       : undefined;
     const enforcePasswordPolicy = body.enforcePasswordPolicy !== false;
-    const force = Boolean(body.force);
+    const force = body.force === true;
     const home = typeof body.home === "string" ? body.home : undefined;
 
     const ctx = await getContext(home, name);
@@ -335,7 +335,7 @@ export async function handleIdentityRoutes(
 
     await ensurePrivateDir(ctx.identityDir);
     await ensurePrivateDir(ctx.contactsDir);
-    await saveIdentity(ctx, password, identity);
+    await saveIdentity(ctx, password, identity, { createNew: !force });
     await updateState(ctx.identityDir, {
       currentIdentity: ctx.currentIdentity,
     });
@@ -559,7 +559,7 @@ export async function handleIdentityRoutes(
     const name = typeof body.name === "string" && body.name.trim()
       ? body.name.trim()
       : publicData.fingerprint.slice(0, 16);
-    const force = Boolean(body.force);
+    const force = body.force === true;
     const setCurrent = body.setCurrent !== false;
     const ctx = await getContext(home, name);
     try {
@@ -575,7 +575,7 @@ export async function handleIdentityRoutes(
     }
     await ensurePrivateDir(ctx.identityDir);
     await ensurePrivateDir(ctx.contactsDir);
-    await writePrivateFileAtomic(ctx.identityPath, content);
+    await saveIdentityStorage(ctx.identityPath, content, { createNew: !force });
     if (setCurrent) {
       await updateState(ctx.identityDir, { currentIdentity: name });
     }

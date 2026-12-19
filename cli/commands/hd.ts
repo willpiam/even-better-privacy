@@ -1,5 +1,6 @@
 import {identityIsPublished} from "../../common/Discovery.ts";
 import {normalizeServerUrl} from "../../common/ServerPolicy.ts";
+import { writePrivateFileAtomic } from "../atomic-file.ts";
 import { parseArgs } from "@std/cli/parse-args";
 import { Identity } from "../../core/Identity.ts";
 import { isExperimentalHqcEnabled } from "../../core/Hqc.ts";
@@ -178,9 +179,16 @@ async function saveIdentity(
 
   await ensurePrivateDir(ctx.identityDir);
   await ensurePrivateDir(ctx.contactsDir);
-  await Deno.writeTextFile(path, identity.toStorageFormat(password), {
-    mode: 0o600,
-  });
+  try {
+    await writePrivateFileAtomic(path, identity.toStorageFormat(password), {
+      createNew: !force,
+    });
+  } catch (error) {
+    if (!force && error instanceof Deno.errors.AlreadyExists) {
+      throw new Error("Identity already exists. Use --force to overwrite.");
+    }
+    throw error;
+  }
   await updateState(ctx.identityDir, { currentIdentity: name });
   console.log("✓ HD identity generated successfully!");
   console.log(`  Name: ${name}`);

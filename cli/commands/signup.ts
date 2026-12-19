@@ -290,11 +290,7 @@ async function prepareIdentity(
   const identity = await newIdentity(profile, output);
   await ensurePrivateDir(local.identityDir);
   await ensurePrivateDir(local.contactsDir);
-  await writePrivateFileAtomic(
-    local.identityPath,
-    identity.toStorageFormat(password),
-    { createNew: true },
-  );
+  await saveIdentity(local, password, identity, { createNew: true });
   console.log(`Identity saved as ${local.currentIdentity}.`);
   return identity;
 }

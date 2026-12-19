@@ -58,14 +58,16 @@ async function writeIdentityStorage(
   password: string,
   name: string,
   keepKey = false,
+  createNew = false,
 ): Promise<{storageData: string; key: Uint8Array; salt: Uint8Array}> {
   if (!password) throw new Error('Password is required');
   const salt = randomBytes(16);
   const key = await deriveIdentityKey(passwordBytes(password), salt);
   try {
     const storageData = await identity.toStorageFormatWithKey(key, salt);
-    await disableBiometricUnlock(name);
-    await writeFileAtomic(path, storageData);
+    if (!createNew) await disableBiometricUnlock(name);
+    await writeFileAtomic(path, storageData, createNew);
+    if (createNew) await disableBiometricUnlock(name);
     return {storageData, key, salt};
   } catch (error) {
     key.fill(0);
@@ -162,7 +164,7 @@ export async function persistIdentity(params: {
   await ensureBaseDir();
   const path = identityPath(name);
   const exists = await RNFS.exists(path);
-  if (exists && !params.overwrite) {
+  if (exists && params.overwrite !== true) {
     throw new Error('Identity already exists');
   }
   const {storageData, key, salt} = await writeIdentityStorage(
@@ -171,6 +173,7 @@ export async function persistIdentity(params: {
     params.password,
     name,
     params.unlock === true,
+    params.overwrite !== true,
   );
   const publicData = Identity.readPublicData(storageData);
   if (!publicData) {
@@ -391,12 +394,19 @@ export async function importIdentity(params: {
   await ensureBaseDir();
   const path = identityPath(name);
   const exists = await RNFS.exists(path);
-  if (exists && !params.overwrite) {
+  if (exists && params.overwrite !== true) {
     throw new Error('Identity already exists; enable overwrite to replace');
   }
-  await disableBiometricUnlock(name);
-  lockIdentitySession(name);
-  await writeFileAtomic(path, params.storageJson);
+  const createNew = params.overwrite !== true;
+  if (!createNew) {
+    await disableBiometricUnlock(name);
+    lockIdentitySession(name);
+  }
+  await writeFileAtomic(path, params.storageJson, createNew);
+  if (createNew) {
+    await disableBiometricUnlock(name);
+    lockIdentitySession(name);
+  }
   return publicDataToMeta(name, publicData);
 }
 

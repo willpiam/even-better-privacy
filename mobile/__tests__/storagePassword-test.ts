@@ -5,11 +5,13 @@ import {Identity as CoreIdentity} from '../../core/Identity';
 import {Identity} from '../src/ebpCore';
 import {
   persistIdentity,
+  importIdentity,
   loadIdentity,
   unlockIdentity,
   mutateIdentityForUse,
   loadIdentityUnlocked,
 } from '../src/services/storage';
+import {writeFileAtomic} from '../src/services/atomicFile';
 import {unlockMailWithIdentityPassword} from '../src/services/mail/accountStore';
 
 jest.mock('../src/services/biometricUnlock', () => ({
@@ -23,12 +25,16 @@ jest.mock('react-native', () => ({
       write: jest.fn(async (path: string, content: string) => {
         mockFiles.set(path, content);
       }),
+      writeNew: jest.fn(async (path: string, content: string) => {
+        if (mockFiles.has(path)) throw new Error('Identity already exists');
+        mockFiles.set(path, content);
+      }),
     },
   },
 }));
 jest.mock('react-native-fs', () => ({
   DocumentDirectoryPath: '/documents',
-  exists: jest.fn(async () => true),
+  exists: jest.fn(async (path: string) => !path.endsWith(".identity.json") || mockFiles.has(path)),
   mkdir: jest.fn(async () => {}),
   readFile: jest.fn(async (path: string) => mockFiles.get(path)),
   writeFile: jest.fn(async (path: string, content: string) => {
@@ -57,6 +63,52 @@ jest.mock('../src/services/mail/accountStore', () => ({
 }));
 
 describe('mobile identity storage passwords and mutations', () => {
+  it('allows only one exclusive creation across generate and import', async () => {
+    const password = 'Disposable-Identity-42!';
+    const name = 'race';
+    const generated = await Identity.create('dilithium', 'kyber');
+    const imported = new CoreIdentity('dilithium', 'kyber');
+    const storageJson = imported.toStorageFormatWithKey(
+      sha256(Buffer.from(password, 'utf8')),
+      new Uint8Array(16),
+    );
+    NativeModules.EbpAtomicFile.writeNew.mockClear();
+    try {
+      const results = await Promise.allSettled([
+        persistIdentity({name, password, identity: generated}),
+        importIdentity({name, storageJson}),
+      ]);
+      expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
+      expect(NativeModules.EbpAtomicFile.writeNew).toHaveBeenCalledTimes(2);
+      const winner = results.find(result => result.status === 'fulfilled');
+      if (winner?.status !== 'fulfilled') throw new Error('Missing winner');
+      const stored = await loadIdentity(name, password);
+      try {
+        expect(stored.toFingerprint()).toBe(winner.value.fingerprint);
+      } finally {
+        await stored.release();
+      }
+    } finally {
+      await generated.release();
+    }
+  });
+
+  it('fails closed on an older native bridge without exclusive creation', async () => {
+    const bridge = NativeModules.EbpAtomicFile;
+    const writeNew = bridge.writeNew;
+    bridge.writeNew = undefined;
+    const path = '/documents/ebp/older-bridge.identity.json';
+    try {
+      await expect(writeFileAtomic(path, 'disposable', true)).rejects.toThrow(
+        'Exclusive identity storage is unavailable',
+      );
+      expect(mockFiles.has(path)).toBe(false);
+    } finally {
+      bridge.writeNew = writeNew;
+    }
+  });
+
   it('preserves the existing identity when atomic replacement fails', async () => {
     const identity = await Identity.create('dilithium', 'kyber');
     await persistIdentity({
