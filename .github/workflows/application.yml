@@ -62,6 +62,15 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno test --allow-read --allow-write --allow-env --allow-net --allow-sys=hostname server/tests/holistic_remediation_test.ts server/tests/state_atomicity_postgres_test.ts server/payments/orders_postgres_test.ts
+      - name: Identity mutation regressions (PostgreSQL)
+        env:
+          IDENTITY_TEST_POSTGRES: 'true'
+          PG_DATABASE: review_identity_mutations
+          DENO_SQLITE_PATH: /usr/lib/x86_64-linux-gnu/libsqlite3.so.0
+        run: |
+          # The migration initializes the entire schema; isolate it from other suites.
+          docker exec "${{ job.services.postgres.id }}" createdb -U review "$PG_DATABASE"
+          deno test --allow-read --allow-write --allow-env --allow-net --allow-sys=hostname --allow-ffi server/tests/identity_mutations_test.ts
   desktop:
     runs-on: ubuntu-24.04
     steps:
