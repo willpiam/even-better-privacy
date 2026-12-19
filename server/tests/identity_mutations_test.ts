@@ -18,8 +18,13 @@ async function mutationDb(): Promise<DatabaseAdapter> {
     return new SqliteDatabaseAdapter(":memory:");
   }
   const db = PostgresDatabaseAdapter.createFromEnv();
-  await db.initializeSchema();
-  return db;
+  try {
+    await db.initializeSchema();
+    return db;
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
 }
 
 async function cleanup(
@@ -33,6 +38,11 @@ async function cleanup(
     await db.query("DELETE FROM details WHERE identity_fingerprint = ?", [
       fingerprint,
     ]);
+    // Detail writes reserve a nonce in a table without an identity foreign key.
+    await db.query(
+      "DELETE FROM authorization_nonces WHERE identity_fingerprint = ?",
+      [fingerprint],
+    );
     await db.query("DELETE FROM identities WHERE fingerprint = ?", [
       fingerprint,
     ]);
@@ -88,9 +98,9 @@ class FailRevocationUpdate extends DatabaseAdapter {
 
 for (const type of ["identity", "detail"] as const) {
   Deno.test(`revocation ${type}: rollback on failure and idempotent retries`, async () => {
-    const db = await mutationDb();
     const identity = new Identity("dilithium", "kyber");
     const fingerprint = identity.toFingerprint();
+    const db = await mutationDb();
     try {
       await insertIdentity(db, { ...identity.summary, createdAt: Date.now() });
       identity.attachDetail("name", "Alice");
@@ -142,9 +152,9 @@ for (const type of ["identity", "detail"] as const) {
 }
 
 Deno.test("concurrent details cannot commit the same nonce on different paths", async () => {
-  const db = await mutationDb();
   const identity = new Identity("dilithium", "kyber");
   const fingerprint = identity.toFingerprint();
+  const db = await mutationDb();
   try {
     await insertIdentity(db, { ...identity.summary, createdAt: Date.now() });
     const copy = Identity.fromJSON(identity.toJSON());
@@ -175,12 +185,13 @@ Deno.test("concurrent details cannot commit the same nonce on different paths", 
 });
 
 Deno.test("legacy detail nonces are migrated without losing large values or revoked history", async () => {
-  const path = await Deno.makeTempFile({ suffix: ".sqlite" });
   const { insertDetail, ensureNewNonce, revokeDetail, updateDetail } =
     await import("../db/index.ts");
   const { stringToHex } = await import("../../core/Hex.ts");
-  let db = new SqliteDatabaseAdapter(path);
+  const path = await Deno.makeTempFile({ suffix: ".sqlite" });
+  let db: SqliteDatabaseAdapter | undefined;
   try {
+    db = new SqliteDatabaseAdapter(path);
     const identity = new Identity("dilithium", "kyber");
     const fingerprint = identity.toFingerprint();
     await insertIdentity(db, { ...identity.summary, createdAt: Date.now() });
@@ -198,6 +209,7 @@ Deno.test("legacy detail nonces are migrated without losing large values or revo
     await db.execute("DROP INDEX detail_nonce_lookup");
     await db.execute("ALTER TABLE details DROP COLUMN proof_nonce");
     await db.close();
+    db = undefined;
     db = new SqliteDatabaseAdapter(path);
     assertEquals((await ensureNewNonce(db, fingerprint, nonce)).ok, false);
     assertEquals((await ensureNewNonce(db, fingerprint, nonce + 1)).ok, true);
@@ -211,8 +223,11 @@ Deno.test("legacy detail nonces are migrated without losing large values or revo
     assertEquals((await ensureNewNonce(db, fingerprint, nonce + 1)).ok, false);
     assertEquals((await ensureNewNonce(db, fingerprint, nonce + 2)).ok, true);
   } finally {
-    await db.close();
-    await Deno.remove(path);
+    try {
+      await db?.close();
+    } finally {
+      await Deno.remove(path);
+    }
   }
 });
 
@@ -221,9 +236,9 @@ Deno.test({
     "PostgreSQL backfills legacy detail nonces without narrowing large integers",
   ignore: Deno.env.get("IDENTITY_TEST_POSTGRES") !== "true",
   async fn() {
-    const db = await mutationDb();
     const identity = new Identity("dilithium", "kyber");
     const fingerprint = identity.toFingerprint();
+    const db = await mutationDb();
     try {
       const { insertDetail, ensureNewNonce } = await import("../db/index.ts");
       const { stringToHex } = await import("../../core/Hex.ts");
@@ -240,8 +255,15 @@ Deno.test({
         "UPDATE details SET proof_nonce = NULL WHERE identity_fingerprint = ?",
         [fingerprint],
       );
+      const readNonce = (adapter: DatabaseAdapter) =>
+        adapter.query<[string | null]>(
+          "SELECT CAST(proof_nonce AS TEXT) FROM details WHERE identity_fingerprint = ? AND path = ?",
+          [fingerprint, "name"],
+        );
+      assertEquals(await readNonce(db), [[null]]);
       const reopened = await mutationDb();
       try {
+        assertEquals(await readNonce(reopened), [[String(nonce)]]);
         assertEquals(
           (await ensureNewNonce(reopened, fingerprint, nonce)).ok,
           false,
